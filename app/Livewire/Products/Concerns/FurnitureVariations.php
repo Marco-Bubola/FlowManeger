@@ -26,8 +26,12 @@ trait FurnitureVariations
     public string $fvFrameText = '';
     /** Estofados marcados (ids do catálogo). */
     public array $fvFabrics = [];
-    /** 'variation' = cada estofado vira variação; 'choice' = o cliente escolhe no portal (sob encomenda). */
+    /** Modo de cada parte: 'none' = o móvel não tem; 'variation' = cada cor vira variação; 'choice' = o cliente escolhe no portal (sob encomenda). */
+    public string $fvFrameMode = 'variation';
     public string $fvFabricMode = 'variation';
+    /** Madeira e MDF marcados (listas "Madeira"/"MDF" do catálogo). */
+    public array $fvWoods = [];
+    public string $fvWoodMode = 'none';
     public bool $fvFabricExtra = true;
     public string $fvKits = '';
     public string $fvKitDiscount = '';
@@ -47,13 +51,91 @@ trait FurnitureVariations
     protected function fillFurniture(Product $product): void
     {
         $this->fvMadeToOrder = (bool) $product->made_to_order;
+        $this->fvSeedOnce();
         $this->loadGroupRows();
     }
 
-    /** Itens do catálogo por tipo (todas as listas daquele tipo juntas). */
+    /** Itens do catálogo por tipo (todas as listas daquele tipo juntas). 'madeira' = listas Madeira e MDF. */
     public function fvItems(string $kind)
     {
-        return $this->choiceCatalogs->where('kind', $kind)->flatMap(fn ($c) => $c->items->where('active', true))->values();
+        return $this->fvCatalogs($kind)->flatMap(fn ($c) => $c->items->where('active', true)->map(function ($it) use ($c) {
+            $it->setAttribute('list_name', $c->name);
+
+            return $it;
+        }))->values();
+    }
+
+    private function fvCatalogs(string $kind)
+    {
+        return $kind === 'madeira'
+            ? $this->choiceCatalogs->where('kind', 'outro')->filter(fn ($c) => self::fvIsWood($c->name))->values()
+            : $this->choiceCatalogs->where('kind', $kind)->values();
+    }
+
+    public static function fvIsWood(?string $name): bool
+    {
+        $n = Str::lower(Str::ascii((string) $name));
+
+        return str_contains($n, 'madeira') || preg_match('/\bmdf\b/', $n) === 1;
+    }
+
+    /** Cores padrão (as mesmas do robô) para começar o catálogo com um toque. */
+    public const FV_DEFAULTS = [
+        'ferragem' => [['Cores da ferragem', 'ferragem', [['Preto', '#1f1f1f'], ['Branco', '#f4f4f2'], ['Cinza', '#a3a7ab'], ['Grafite', '#3d4045'],
+            ['Bege', '#d8c7a8'], ['Marrom', '#5a3e2b'], ['Bronze', '#6b4a2f'], ['Dourado', '#c9a24a'], ['Rose gold', '#c99486'],
+            ['Cobre', '#b0683c'], ['Champagne', '#d6c29a'], ['Prata', '#b9bcc0'], ['Cromado', '#dfe3e6'], ['Ouro velho', '#9a7b3c']]]],
+        'madeira' => [['Madeira', 'outro', [['Pinus 20 mm', '#e3c48f'], ['Pinus 25 mm', '#e3c48f'], ['Pinus 30 mm', '#e3c48f'],
+            ['Cedrinho 30 mm', '#b9774a'], ['MDF', '#cdb79a']]]],
+    ];
+
+    /** Loja de móveis: cria uma vez só as listas Cor da ferragem e Madeira (apagou, não volta). */
+    private function fvSeedOnce(): void
+    {
+        $user = Auth::user();
+        if (! $user || ! ChoiceService::ready() || empty($this->furnitureMode)) {
+            return;
+        }
+        $prefs = (array) ($user->preferences ?? []);
+        if (! empty($prefs['fv_listas_padrao'])) {
+            return;
+        }
+        try {
+            $this->fvSeed('ferragem', true);
+            $this->fvSeed('madeira', true);
+            $prefs['fv_listas_padrao'] = now()->toDateString();
+            $user->forceFill(['preferences' => $prefs])->saveQuietly();
+        } catch (\Throwable $e) {
+            report($e);
+        }
+    }
+
+    /** Cria a lista com as cores padrão (cor da ferragem ou Madeira + MDF), se ainda não existir. */
+    public function fvSeed(string $kind, bool $quiet = false): void
+    {
+        if (! isset(self::FV_DEFAULTS[$kind]) || ! ChoiceService::ready()) {
+            return;
+        }
+        $uid = (int) Auth::id();
+        $made = 0;
+        foreach (self::FV_DEFAULTS[$kind] as [$name, $catKind, $items]) {
+            $exists = \App\Models\ChoiceCatalog::where('user_id', $uid)->where('kind', $catKind)
+                ->get()->contains(fn ($c) => $kind === 'ferragem' ? true : self::fvIsWood($c->name));
+            if ($exists) {
+                continue;
+            }
+            $cat = \App\Models\ChoiceCatalog::create(['user_id' => $uid, 'name' => $name, 'kind' => $catKind,
+                'position' => (int) \App\Models\ChoiceCatalog::where('user_id', $uid)->max('position') + 1]);
+            foreach ($items as $i => [$n, $hex]) {
+                \App\Models\ChoiceItem::create(['user_id' => $uid, 'choice_catalog_id' => $cat->id, 'name' => $n, 'hex' => $hex, 'position' => $i]);
+            }
+            $made++;
+        }
+        $this->fillChoiceLists($this->product);
+        if ($quiet) {
+            return;
+        }
+        $made ? $this->notifySuccess($kind === 'ferragem' ? 'Cores da ferragem criadas. Mude em Orçamentos › Estofados e cores.' : 'Lista Madeira criada (Pinus, Cedrinho, MDF). Mude em Orçamentos › Estofados e cores.')
+              : $this->notifyInfo('Essas listas já existem.');
     }
 
     // ─── Tamanhos ────────────────────────────────────────────────────────────
@@ -81,24 +163,54 @@ trait FurnitureVariations
 
     public function fvToggle(string $list, int $id): void
     {
-        if (! in_array($list, ['fvFrames', 'fvFabrics'], true)) {
+        if (! in_array($list, ['fvFrames', 'fvFabrics', 'fvWoods'], true)) {
             return;
         }
         $ids = array_map('intval', $this->{$list});
         $this->{$list} = in_array($id, $ids, true) ? array_values(array_diff($ids, [$id])) : [...$ids, $id];
     }
 
-    /** Marca/desmarca de uma vez todos os estofados de um material (ex.: todos os corinos). */
-    public function fvToggleMaterial(string $material): void
+    /** Marca/desmarca de uma vez todos os estofados de um material (ex.: todos os corinos), todas as ferragens ou uma lista de madeira. */
+    public function fvToggleMaterial(string $material, string $kind = 'estofado'): void
     {
-        $ids = $this->fvItems('estofado')->filter(fn ($it) => mb_strtolower((string) $it->material) === mb_strtolower($material))->pluck('id')->all();
-        $on = array_map('intval', $this->fvFabrics);
-        $this->fvFabrics = array_diff($ids, $on) ? array_values(array_unique([...$on, ...$ids])) : array_values(array_diff($on, $ids));
+        $list = ['estofado' => 'fvFabrics', 'ferragem' => 'fvFrames', 'madeira' => 'fvWoods'][$kind] ?? null;
+        if (! $list) {
+            return;
+        }
+        $ids = $this->fvItems($kind)->filter(fn ($it) => match ($kind) {
+            'estofado' => mb_strtolower((string) ($it->material ?: 'Estofado')) === mb_strtolower($material),
+            'madeira' => mb_strtolower((string) $it->list_name) === mb_strtolower($material),
+            default => true,
+        })->pluck('id')->all();
+        $on = array_map('intval', $this->{$list});
+        $this->{$list} = array_diff($ids, $on) ? array_values(array_unique([...$on, ...$ids])) : array_values(array_diff($on, $ids));
+    }
+
+    public function fvSetMode(string $part, string $mode): void
+    {
+        $prop = ['ferragem' => 'fvFrameMode', 'estofado' => 'fvFabricMode', 'madeira' => 'fvWoodMode'][$part] ?? null;
+        if ($prop && in_array($mode, ['none', 'variation', 'choice'], true) && ! ($part === 'ferragem' && $mode === 'none')) {
+            $this->{$prop} = $mode;
+        }
+    }
+
+    /** Partes que o cliente escolhe no portal e têm algo marcado: ['ferragem' => ids, ...]. */
+    public function fvChoiceParts(): array
+    {
+        $out = [];
+        foreach (['ferragem' => ['fvFrameMode', 'fvFrames'], 'estofado' => ['fvFabricMode', 'fvFabrics'], 'madeira' => ['fvWoodMode', 'fvWoods']] as $k => [$mode, $list]) {
+            $ids = array_map('intval', $this->{$list});
+            if ($this->{$mode} === 'choice' && $ids) {
+                $out[$k] = $ids;
+            }
+        }
+
+        return $out;
     }
 
     public function fvClear(): void
     {
-        $this->reset(['fvSizes', 'fvSizeInput', 'fvFrames', 'fvFrameText', 'fvFabrics', 'fvKits', 'fvKitDiscount']);
+        $this->reset(['fvSizes', 'fvSizeInput', 'fvFrames', 'fvFrameText', 'fvFabrics', 'fvWoods', 'fvKits', 'fvKitDiscount']);
         $this->fvStock = '0';
     }
 
@@ -130,14 +242,23 @@ trait FurnitureVariations
         $baseSale = (float) $root->price_sale;
 
         $sizes = $this->fvSizes ?: [null];
-        $frames = $this->fvItems('ferragem')->whereIn('id', array_map('intval', $this->fvFrames))->values()
-            ->map(fn ($it) => ['n' => $this->fvClean($it->name), 'dot' => $this->fvDot($it), 'x' => 0.0])->all();
-        foreach (preg_split('/[,;\n]+/', $this->fvFrameText) ?: [] as $t) {
-            if (($t = $this->fvClean($t)) !== '') {
-                $frames[] = ['n' => $t, 'dot' => null, 'x' => 0.0];
+        $frames = [];
+        if ($this->fvFrameMode === 'variation') {
+            $frames = $this->fvItems('ferragem')->whereIn('id', array_map('intval', $this->fvFrames))->values()
+                ->map(fn ($it) => ['n' => $this->fvClean($it->name), 'dot' => $this->fvDot($it), 'x' => (float) $it->extra_price])->all();
+            foreach (preg_split('/[,;\n]+/', $this->fvFrameText) ?: [] as $t) {
+                if (($t = $this->fvClean($t)) !== '') {
+                    $frames[] = ['n' => $t, 'dot' => null, 'x' => 0.0];
+                }
             }
         }
         $frames = $frames ?: [null];
+        // Madeira / MDF: "Pinus 20 mm", "MDF Freijó"
+        $woods = $this->fvWoodMode === 'variation'
+            ? $this->fvItems('madeira')->whereIn('id', array_map('intval', $this->fvWoods))->values()
+                ->map(fn ($it) => ['n' => $this->fvClean((preg_match('/mdf/i', (string) $it->list_name) && ! preg_match('/mdf/i', (string) $it->name) ? 'MDF ' : '') . $it->name), 'dot' => $this->fvDot($it), 'x' => (float) $it->extra_price])->all()
+            : [];
+        $woods = $woods ?: [null];
         $fabrics = $this->fvFabricMode === 'variation'
             ? $this->fvItems('estofado')->whereIn('id', array_map('intval', $this->fvFabrics))->values()
                 ->map(fn ($it) => ['n' => $this->fvClean(trim(mb_strtolower((string) $it->material) . ' ' . $it->name . ($this->fvDupName($it) && $it->code ? ' ' . $it->code : ''))), 'dot' => $this->fvDot($it), 'x' => (float) $it->extra_price])->all()
@@ -147,7 +268,7 @@ trait FurnitureVariations
         $kits = [1, ...$kits];
         $disc = min(max((float) str_replace(',', '.', $this->fvKitDiscount ?: '0'), 0), 60) / 100;
 
-        if ($sizes === [null] && $frames === [null] && $fabrics === [null]) {
+        if ($sizes === [null] && $frames === [null] && $fabrics === [null] && $woods === [null]) {
             return [];
         }
 
@@ -155,19 +276,25 @@ trait FurnitureVariations
         foreach ($sizes as $sz) {
             foreach ($frames as $fr) {
                 foreach ($fabrics as $fb) {
+                  foreach ($woods as $wd) {
                     $color = $fr && $fb ? $fr['n'] . ' com ' . $fb['n'] : ($fr['n'] ?? (isset($fb['n']) ? Str::ucfirst($fb['n']) : null));
+                    if ($wd) {
+                        $color = $color ? $color . ' e ' . $wd['n'] : Str::ucfirst($wd['n']);
+                    }
                     $name = implode(' · ', array_filter([$sz['v'] ?? null, $color]));
                     $cost = $this->fvMoney($sz['c'] ?? '') ?? $baseCost;
-                    $sale = ($this->fvMoney($sz['s'] ?? '') ?? $baseSale) + ($this->fvFabricExtra ? ($fb['x'] ?? 0) : 0);
+                    $sale = ($this->fvMoney($sz['s'] ?? '') ?? $baseSale)
+                        + ($this->fvFabricExtra ? ($fb['x'] ?? 0) + ($fr['x'] ?? 0) + ($wd['x'] ?? 0) : 0);
                     foreach ($kits as $k) {
                         $out[] = [
                             'v' => $name . ($k > 1 ? ' · Kit com ' . $k : ''),
                             'c' => round($cost * $k, 2),
                             's' => round($sale * $k * ($k > 1 ? 1 - $disc : 1), 2),
                             'kit' => $k,
-                            'dots' => array_values(array_filter([$fr['dot'] ?? null, $fb['dot'] ?? null])),
+                            'dots' => array_values(array_filter([$fr['dot'] ?? null, $fb['dot'] ?? null, $wd['dot'] ?? null])),
                         ];
                     }
+                  }
                 }
             }
         }
@@ -196,9 +323,10 @@ trait FurnitureVariations
             return;
         }
         $combos = $this->fvCombos();
-        $choiceOnly = ! $combos && $this->fvFabricMode === 'choice' && $this->fvFabrics;
+        $choiceParts = $this->fvChoiceParts();
+        $choiceOnly = ! $combos && $choiceParts;
         if (! $combos && ! $choiceOnly) {
-            $this->addError('fvSizes', 'Escolha pelo menos um tamanho, uma cor ou um estofado.');
+            $this->addError('fvSizes', 'Escolha pelo menos um tamanho, uma cor, um estofado ou uma madeira.');
 
             return;
         }
@@ -211,7 +339,8 @@ trait FurnitureVariations
             return;
         }
         $hasSize = (bool) $this->fvSizes;
-        $hasColor = $this->fvFrames || trim($this->fvFrameText) !== '' || ($this->fvFabricMode === 'variation' && $this->fvFabrics);
+        $hasColor = ($this->fvFrameMode === 'variation' && ($this->fvFrames || trim($this->fvFrameText) !== ''))
+            || ($this->fvFabricMode === 'variation' && $this->fvFabrics) || ($this->fvWoodMode === 'variation' && $this->fvWoods);
         $attribute = $hasSize && $hasColor ? 'Tamanho e cor' : ($hasSize ? 'Tamanho' : 'Cor');
         $stock = $this->fvMadeToOrder ? 0 : max(0, (int) $this->fvStock);
         $codeBase = trim((string) $root->product_code);
@@ -220,7 +349,7 @@ trait FurnitureVariations
 
         $created = 0;
         try {
-            DB::transaction(function () use ($root, $new, $attribute, $stock, $codeBase, $usedCodes, $base, $variations, $choiceOnly, &$created) {
+            DB::transaction(function () use ($root, $new, $attribute, $stock, $codeBase, $usedCodes, $base, $variations, $choiceParts, &$created) {
                 if ($new) {
                     $root->update(['is_variation_parent' => true, 'variation_attribute' => $attribute]);
                     $root->family()->where('id', '!=', $root->id)->update(['variation_attribute' => $attribute]);
@@ -256,9 +385,9 @@ trait FurnitureVariations
                     ], $c['v']);
                     $created++;
                 }
-                // Estofado como escolha do cliente: liga a lista no produto principal (as variações usam a dele)
-                if ($this->fvFabricMode === 'choice' && $this->fvFabrics && ChoiceService::ready()) {
-                    $this->fvLinkFabricChoices($root);
+                // Escolha do cliente (cor da ferragem, estofado, madeira): liga as listas no produto principal (as variações usam a dele)
+                if ($choiceParts && ChoiceService::ready()) {
+                    $this->fvLinkChoices($root, $choiceParts);
                 }
             });
         } catch (\Throwable $e) {
@@ -270,7 +399,9 @@ trait FurnitureVariations
         $this->product->refresh();
         $this->fillChoiceLists($this->product);
         $this->variationAttribute = $this->product->variation_attribute ?: $this->variationAttribute;
-        $fabricNote = $this->fvFabricMode === 'choice' && $this->fvFabrics ? ' O estofado ficou como escolha no portal.' : '';
+        $names = ['ferragem' => 'a cor da ferragem', 'estofado' => 'o estofado', 'madeira' => 'a madeira'];
+        $picked = array_map(fn ($k) => $names[$k], array_keys($choiceParts));
+        $fabricNote = $picked ? ' O cliente escolhe ' . (count($picked) > 1 ? implode(', ', array_slice($picked, 0, -1)) . ' e ' . end($picked) : $picked[0]) . ' na página do produto.' : '';
         $this->fvClear();
         $this->loadGroupRows();
         $this->dispatch('product-updated');
@@ -283,18 +414,20 @@ trait FurnitureVariations
         }
     }
 
-    /** Liga as listas de estofado no produto com só os itens marcados. */
-    private function fvLinkFabricChoices(Product $root): void
+    /** Liga as listas (cor da ferragem, estofado, madeira) no produto com só os itens marcados. */
+    private function fvLinkChoices(Product $root, array $parts): void
     {
-        $picked = array_map('intval', $this->fvFabrics);
         $lists = collect($root->choice_lists ?: [])->keyBy(fn ($l) => (int) ($l['c'] ?? 0));
-        foreach ($this->choiceCatalogs->where('kind', 'estofado') as $cat) {
-            $ids = $cat->items->pluck('id')->intersect($picked)->values()->all();
-            if (! $ids) {
-                continue;
+        foreach ($parts as $kind => $picked) {
+            foreach ($this->fvCatalogs($kind) as $cat) {
+                $ids = $cat->items->pluck('id')->intersect($picked)->values()->all();
+                if (! $ids) {
+                    continue;
+                }
+                $all = count($ids) === $cat->items->where('active', true)->count();
+                $label = match ($kind) { 'ferragem' => 'Cor da ferragem', 'estofado' => 'Estofado', default => $cat->name };
+                $lists[$cat->id] = ['c' => $cat->id, 'l' => $lists[$cat->id]['l'] ?? $label, 'i' => $all ? null : $ids];
             }
-            $all = count($ids) === $cat->items->where('active', true)->count();
-            $lists[$cat->id] = ['c' => $cat->id, 'l' => $lists[$cat->id]['l'] ?? 'Estofado', 'i' => $all ? null : $ids];
         }
         $root->update(['choice_lists' => $lists->values()->all() ?: null]);
     }

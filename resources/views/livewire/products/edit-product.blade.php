@@ -370,6 +370,10 @@
         .fv-dot .sw { width: 1.6rem; height: 1.6rem; flex: none; border-radius: 999px; display: grid; place-items: center; box-shadow: inset 0 0 0 1px rgba(15,23,42,.15); color: #fff; font-size: .8rem; text-shadow: 0 1px 2px rgba(0,0,0,.6); }
         .fv-dot .nm em { margin-left: .3rem; font-style: normal; font-size: .64rem; color: #94a3b8; }
         .fv-mode { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; margin-bottom: .7rem; }
+        .fv-mode.is-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+        @media (max-width: 640px) { .fv-mode.is-3 { grid-template-columns: 1fr; } }
+        .fv-none { display: flex; align-items: center; gap: .45rem; margin: 0; padding: .55rem .7rem; border-radius: .8rem; background: rgba(148,163,184,.12); color: #64748b; font-size: .78rem; font-weight: 600; }
+        .dark .fv-none { color: #94a3b8; }
         .fv-mode button { display: flex; align-items: center; gap: .55rem; padding: .6rem .7rem; text-align: left; border-radius: .9rem; border: 2px solid rgba(148,163,184,.3); background: #f8fafc; }
         .fv-mode button > i { font-size: 1.1rem; color: #94a3b8; }
         .fv-mode button b { display: block; font-size: .8rem; color: #0f172a; }
