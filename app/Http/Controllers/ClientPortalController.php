@@ -1037,6 +1037,10 @@ class ClientPortalController extends Controller
             'variants' => \App\Services\Portal\ProductPageService::variantsFor($userId, $special),
             // Escolhas do catálogo de estofados e cores (cor da ferragem, estofado...)
             'choices' => \App\Services\Choices\ChoiceService::forProduct($item),
+            // Cada variação pode ter as suas ("Cor à escolha" com cor do ferro, estofado...): troca ao escolher a variação.
+            'choicesBy' => $choosable
+                ? $family->mapWithKeys(fn ($v) => [$v->id => \App\Services\Choices\ChoiceService::forProduct($v)])->all()
+                : [],
         ]);
     }
 

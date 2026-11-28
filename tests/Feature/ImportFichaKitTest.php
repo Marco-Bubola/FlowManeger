@@ -37,7 +37,16 @@ class ImportFichaKitTest extends TestCase
             $t->integer('weight_grams')->nullable(); $t->decimal('length_cm', 8, 2)->nullable(); $t->decimal('width_cm', 8, 2)->nullable(); $t->decimal('height_cm', 8, 2)->nullable();
             $t->unsignedBigInteger('parent_id')->nullable(); $t->boolean('is_variation_parent')->default(false); $t->string('variation_attribute')->nullable(); $t->string('variation_value')->nullable(); $t->integer('variation_sort')->nullable();
             $t->boolean('made_to_order')->default(false); $t->integer('production_days')->nullable(); $t->text('cost_items')->nullable();
+            $t->json('choice_lists')->nullable();
             $t->timestamps();
+        });
+        Schema::create('choice_catalogs', function (Blueprint $t) {
+            $t->id(); $t->unsignedBigInteger('user_id'); $t->string('name'); $t->string('kind')->default('outro'); $t->unsignedInteger('position')->default(0); $t->timestamps();
+        });
+        Schema::create('choice_items', function (Blueprint $t) {
+            $t->id(); $t->unsignedBigInteger('user_id'); $t->unsignedBigInteger('choice_catalog_id'); $t->string('material')->nullable(); $t->string('name');
+            $t->string('code')->nullable(); $t->string('hex')->nullable(); $t->string('image')->nullable(); $t->decimal('extra_price', 10, 2)->default(0);
+            $t->boolean('active')->default(true); $t->unsignedInteger('position')->default(0); $t->timestamps();
         });
         Schema::create('product_images', function (Blueprint $t) {
             $t->id(); $t->unsignedBigInteger('product_id'); $t->string('filename'); $t->string('alt_text')->nullable(); $t->string('source')->nullable(); $t->integer('sort_order')->default(0); $t->timestamps();
@@ -275,5 +284,40 @@ class ImportFichaKitTest extends TestCase
         $this->assertSame([], $plan['errors']);
         $this->assertSame(['CNT-PT', 'CNT-EP'], array_column($plan['rows'], 'code'));
         $this->assertEquals(890 + 2 * 459, $this->p('CNT-PT')->price_sale);
+    }
+    public function test_cor_a_escolha_da_ficha_vira_listas_do_portal(): void
+    {
+        $fer = \App\Models\ChoiceCatalog::create(['user_id' => $this->user->id, 'name' => 'Cores de ferragem', 'kind' => 'ferragem']);
+        $est = \App\Models\ChoiceCatalog::create(['user_id' => $this->user->id, 'name' => 'Estofados', 'kind' => 'estofado']);
+        $pt = \App\Models\ChoiceItem::create(['user_id' => $this->user->id, 'choice_catalog_id' => $fer->id, 'name' => 'Preto']);
+        $rg = \App\Models\ChoiceItem::create(['user_id' => $this->user->id, 'choice_catalog_id' => $fer->id, 'name' => 'Rose Gold']);
+        \App\Models\ChoiceItem::create(['user_id' => $this->user->id, 'choice_catalog_id' => $fer->id, 'name' => 'Branco']);
+        $c1 = \App\Models\ChoiceItem::create(['user_id' => $this->user->id, 'choice_catalog_id' => $est->id, 'material' => 'Corino', 'name' => 'Caramelo', 'extra_price' => 30]);
+        $c2 = \App\Models\ChoiceItem::create(['user_id' => $this->user->id, 'choice_catalog_id' => $est->id, 'material' => 'Corino', 'name' => 'Preto']);
+
+        [$plan] = $this->importa(['nome' => 'Banqueta', 'codigo' => 'BQE', 'variacao_por' => 'Cor', 'variacoes' => [
+            ['valor' => 'Preto', 'codigo' => 'BQE-PT', 'custo' => 50, 'venda' => 199, 'estoque' => 2],
+            ['valor' => 'Cor à escolha', 'codigo' => 'BQE-CE', 'custo' => 50, 'venda' => 219, 'escolhas' => [
+                ['nome' => 'Cor do ferro', 'tipo' => 'ferragem', 'grupo' => 'ferragem', 'itens' => ['Preto', 'Rose Gold']],
+                ['nome' => 'Estofado', 'tipo' => 'estofado', 'grupo' => 'corano', 'itens' => ['Corino Caramelo', 'Corino Preto', 'Corino Lilás']],
+            ]],
+        ]]);
+        $this->assertTrue(collect($plan['warnings'] ?? [])->contains(fn ($w) => str_contains($w, 'Estofado (1)')));
+        $ce = $this->p('BQE-CE');
+        $this->assertTrue((bool) $ce->made_to_order);
+        $this->assertSame([
+            ['c' => $fer->id, 'l' => 'Cor do ferro', 'i' => [$pt->id, $rg->id]],
+            ['c' => $est->id, 'l' => 'Estofado', 'i' => null],
+        ], $ce->choice_lists);
+        $this->assertEmpty($this->p('BQE-PT')->choice_lists);
+        $lists = \App\Services\Choices\ChoiceService::forProduct($ce);
+        $this->assertCount(2, $lists);
+        $this->assertSame([$c1->id, $c2->id], array_column($lists[1]['options'], 'id'));
+
+        // atualizar sem "escolhas" não apaga; com lista vazia tira
+        $this->importa(['nome' => 'Banqueta', 'codigo' => 'BQE', 'variacoes' => [
+            ['valor' => 'Cor à escolha', 'codigo' => 'BQE-CE', 'custo' => 50, 'venda' => 219, 'escolhas' => []],
+        ]], true);
+        $this->assertEmpty($this->p('BQE-CE')->fresh()->choice_lists);
     }
 }

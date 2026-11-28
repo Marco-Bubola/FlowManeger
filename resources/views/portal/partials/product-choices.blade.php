@@ -1,6 +1,6 @@
 {{-- Listas de escolha do produto (cor da ferragem, estofado...) do catálogo de estofados e cores. Sob encomenda. --}}
-@if(! empty($choices))
-<div class="pp-ch" id="escolhas" style="--c1: {{ $variants['c1'] }}; --c2: {{ $variants['c2'] }}" data-testid="choices">
+@if(! empty($choices) || collect($choicesBy ?? [])->filter()->isNotEmpty())
+<div class="pp-ch" id="escolhas" x-show="ch.length" x-cloak style="--c1: {{ $variants['c1'] }}; --c2: {{ $variants['c2'] }}" data-testid="choices">
     <template x-for="l in ch" :key="l.id">
         <div class="pp-ch-list" x-data="{ open: false }" @click.outside="open = false" @keydown.escape.stop="open = false"
              :class="{ open, miss: chErr && !sel[l.id] }" data-testid="choice-list">

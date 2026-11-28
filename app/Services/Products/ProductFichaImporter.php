@@ -194,7 +194,14 @@ class ProductFichaImporter
                 'components' => [],
                 // Opção do conjunto sem foto própria na ficha: usa as fotos das peças
                 'kit_photos' => false,
+                // Cor à escolha: listas que o cliente escolhe no portal (null = a ficha não fala disso)
+                'choices' => array_key_exists('escolhas', $v) ? $this->resolveChoices($userId, (array) $v['escolhas'], $warnings) : null,
             ];
+            if ($row['choices']) {
+                // escolha do cliente é feita sob encomenda
+                $row['made_to_order'] = true;
+                $row['production_days'] ??= $rowDays > 0 ? min($rowDays, 365) : 15;
+            }
 
             // Conjunto (kit): cada opção liga às variações de verdade das peças
             $missingParts = [];
@@ -448,6 +455,7 @@ class ProductFichaImporter
                     'production_days' => $r['production_days'],
                     'specs' => $specs ?: null,
                     'cost_items' => $p['cost_items'] ?: null,
+                    'choice_lists' => $r['choices'] ?: null,
                 ], fn ($v) => $v !== null);
 
                 $product = Product::create($data);
@@ -541,6 +549,9 @@ class ProductFichaImporter
         }
         if ($r['components']) {
             $product->tipo = 'kit';
+        }
+        if ($r['choices'] !== null && \App\Services\Choices\ChoiceService::ready()) {
+            $product->choice_lists = $r['choices'] ?: null;
         }
 
         // Fotos só mudam quando a ficha veio com fotos
@@ -743,6 +754,76 @@ class ProductFichaImporter
             . ', custo = soma dos custos, fotos = fotos das peças.';
 
         return $out;
+    }
+
+    /**
+     * "escolhas" da variação (Cor à escolha): [{"nome": "Cor da ferragem", "tipo": "ferragem", "lista": "Cores de ferragem",
+     * "itens": ["Preto", "Branco"], "ids": [12, 13]}]. Acha as listas de Orçamentos › Estofados e cores pelos ids
+     * (o robô conectado manda) ou pelo nome das cores. Devolve o choice_lists do produto.
+     */
+    private function resolveChoices(int $userId, array $entries, array &$warnings): array
+    {
+        if (!\App\Services\Choices\ChoiceService::ready()) {
+            return [];
+        }
+        $cats = \App\Services\Choices\ChoiceService::catalogs($userId);
+        $norm = fn ($t) => Str::lower(Str::ascii(trim(preg_replace('/\s+/', ' ', str_replace('·', ' ', (string) $t)))));
+        $out = [];
+        $missing = [];
+        foreach ($entries as $e) {
+            if (!is_array($e)) {
+                continue;
+            }
+            $ids = array_map('intval', (array) ($e['ids'] ?? []));
+            $names = array_values(array_filter(array_map(fn ($n) => trim((string) $n), (array) ($e['itens'] ?? []))));
+            $tipo = Str::lower((string) ($e['tipo'] ?? ''));
+            $grupo = Str::lower((string) ($e['grupo'] ?? ''));
+            $lista = $norm($e['lista'] ?? '');
+            $pool = $cats->filter(function ($c) use ($tipo, $grupo, $lista, $norm) {
+                if ($tipo !== '' && in_array($tipo, ['ferragem', 'estofado', 'outro'], true) && $c->kind !== $tipo) {
+                    return false;
+                }
+                if (in_array($grupo, ['corano', 'tecido'], true) && $c->kind !== 'estofado') {
+                    return false;
+                }
+                if ($grupo === 'ferragem' && $c->kind !== 'ferragem') {
+                    return false;
+                }
+                return $lista === '' || $c->kind !== 'outro' || $norm($c->name) === $lista
+                    || ($grupo === 'madeira' && str_contains($norm($c->name), 'madeira'));
+            });
+            if ($pool->isEmpty()) {
+                $pool = $cats;
+            }
+            $found = [];
+            foreach ($pool as $c) {
+                foreach ($c->items as $it) {
+                    if (!$it->active) {
+                        continue;
+                    }
+                    $keys = [$norm($it->name), $norm($it->material . ' ' . $it->name), $norm($it->label())];
+                    if (in_array($it->id, $ids, true) || array_intersect($keys, array_map($norm, $names))) {
+                        $found[$c->id][] = $it->id;
+                    }
+                }
+            }
+            $hit = collect($found)->flatten()->count();
+            if ($hit < count($names)) {
+                $missing[] = ($e['nome'] ?? 'lista') . ' (' . (count($names) - $hit) . ')';
+            }
+            foreach ($found as $cid => $itemIds) {
+                $c = $cats->firstWhere('id', $cid);
+                $prev = $out[$cid]['i'] ?? [];
+                $itemIds = array_values(array_unique(array_merge($prev ?: [], $itemIds)));
+                $all = count($itemIds) >= $c->items->where('active', true)->count();
+                $out[$cid] = ['c' => (int) $cid, 'l' => mb_substr(trim((string) ($e['nome'] ?? '')) ?: $c->name, 0, 60), 'i' => $all ? null : $itemIds];
+            }
+        }
+        if ($missing) {
+            $warnings[] = 'Cor à escolha: algumas cores não estão em Orçamentos › Estofados e cores do site e ficaram de fora: ' . implode(', ', $missing) . '.';
+        }
+
+        return array_values($out);
     }
 
     /** Peças do kit iguais às da ficha; o estoque do kit passa a ser o da peça que acaba primeiro. */

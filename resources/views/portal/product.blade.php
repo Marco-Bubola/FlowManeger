@@ -245,7 +245,7 @@
 
 <div class="ml-wrap pp" x-data="mlCatalog(@js($all), @js($cartUrl), @js($stockMap), {
         p: @js($d),
-        ch: @js($choices ?? []), sel: {}, chErr: false,
+        ch: @js($choices ?? []), chBy: @js((object) ($choicesBy ?? [])), sel: {}, chErr: false,
         setup() {
             if (! this.p.buyable) this.qty = 0; mlSeenPush(@js($owner), this.p.id);
             this.ch.forEach(l => { if (l.options.length === 1) this.sel[l.id] = l.options[0].id; });
@@ -311,6 +311,12 @@
             if (this.$refs.track) this.$refs.track.scrollLeft = 0;
             try { history.replaceState(null, '', next.url); } catch (e) {}
             mlSeenPush(@js($owner), next.id);
+            // escolhas (cor do ferro, estofado...) da variação escolhida
+            if (this.chBy[id] !== undefined) {
+                this.ch = this.chBy[id] || [];
+                this.sel = {}; this.chErr = false;
+                this.ch.forEach(l => { if (l.options.length === 1) this.sel[l.id] = l.options[0].id; });
+            }
             document.title = next.name + ' · ' + @js($store?->name ?: config('app.name'));
         },
     })" @keydown.escape.window="zoom ? zoomClose() : closeCart()" @open-cart.window="openCart()" @pp-buy.window="document.getElementById('comprar').scrollIntoView({ behavior: 'smooth', block: 'start' })">
