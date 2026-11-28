@@ -153,7 +153,7 @@
             @else
                 <div class="fv-empty">
                     <i class="bi bi-tree"></i>
-                    <span>Crie a lista de madeiras uma vez (Pinus 20, 25 e 30 mm, Cedrinho 30 mm e MDF) para usar aqui.</span>
+                    <span>Crie a lista de madeiras uma vez (Pinus 20, 25 e 30 cm, Cedrinho 30 cm e MDF) para usar aqui.</span>
                     <button type="button" wire:click="fvSeed('madeira')" class="vx-btn is-primary" data-testid="fv-seed-wood"><i class="bi bi-plus-lg"></i>Criar lista de madeira</button>
                 </div>
             @endif

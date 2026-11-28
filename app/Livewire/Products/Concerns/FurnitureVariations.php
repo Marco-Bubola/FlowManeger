@@ -84,8 +84,8 @@ trait FurnitureVariations
         'ferragem' => [['Cores da ferragem', 'ferragem', [['Preto', '#1f1f1f'], ['Branco', '#f4f4f2'], ['Cinza', '#a3a7ab'], ['Grafite', '#3d4045'],
             ['Bege', '#d8c7a8'], ['Marrom', '#5a3e2b'], ['Bronze', '#6b4a2f'], ['Dourado', '#c9a24a'], ['Rose gold', '#c99486'],
             ['Cobre', '#b0683c'], ['Champagne', '#d6c29a'], ['Prata', '#b9bcc0'], ['Cromado', '#dfe3e6'], ['Ouro velho', '#9a7b3c']]]],
-        'madeira' => [['Madeira', 'outro', [['Pinus 20 mm', '#e3c48f'], ['Pinus 25 mm', '#e3c48f'], ['Pinus 30 mm', '#e3c48f'],
-            ['Cedrinho 30 mm', '#b9774a'], ['MDF', '#cdb79a']]]],
+        'madeira' => [['Madeira', 'outro', [['Pinus 20 cm', '#e3c48f'], ['Pinus 25 cm', '#e3c48f'], ['Pinus 30 cm', '#e3c48f'],
+            ['Cedrinho 30 cm', '#b9774a'], ['MDF', '#cdb79a']]]],
     ];
 
     /** Loja de móveis: cria uma vez só as listas Cor da ferragem e Madeira (apagou, não volta). */
@@ -253,7 +253,7 @@ trait FurnitureVariations
             }
         }
         $frames = $frames ?: [null];
-        // Madeira / MDF: "Pinus 20 mm", "MDF Freijó"
+        // Madeira / MDF: "Pinus 20 cm", "MDF Freijó"
         $woods = $this->fvWoodMode === 'variation'
             ? $this->fvItems('madeira')->whereIn('id', array_map('intval', $this->fvWoods))->values()
                 ->map(fn ($it) => ['n' => $this->fvClean((preg_match('/mdf/i', (string) $it->list_name) && ! preg_match('/mdf/i', (string) $it->name) ? 'MDF ' : '') . $it->name), 'dot' => $this->fvDot($it), 'x' => (float) $it->extra_price])->all()
