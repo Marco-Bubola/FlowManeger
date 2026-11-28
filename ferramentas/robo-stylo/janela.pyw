@@ -6176,23 +6176,16 @@ class ImagensIA(Dialogo):
 
         ctk.CTkLabel(esq, text="Fotos do produto", font=F(14, "bold"), text_color=TEXTO, anchor="w").pack(fill="x")
         ctk.CTkLabel(esq, text="A IA olha estas fotos para copiar a peça (até 6).", font=F(11), text_color=MUDO, anchor="w").pack(fill="x")
-        grade = ctk.CTkFrame(esq, fg_color="transparent")
-        grade.pack(fill="x", pady=(6, 10))
+        self.grade = ctk.CTkFrame(esq, fg_color="transparent")
+        self.grade.pack(fill="x", pady=(6, 10))
+        self._sw = sw
+        # o que você marcou fica guardado (por foto) enquanto a ficha estiver aberta, mesmo fechando esta janela
+        if not isinstance(getattr(editor, "_fotos_ref", None), dict):
+            editor._fotos_ref = self._ler_marcadas()
+            editor._fotos_ref_mexeu = bool(editor._fotos_ref)
         self.marcadas = []
-        for i, f in enumerate(self.fotos[:12]):
-            cel = ctk.CTkFrame(grade, fg_color="transparent")
-            cel.grid(row=i // 4, column=i % 4, padx=3, pady=3)
-            img = miniatura(f.caminho, 70)
-            app._refs.append(img)
-            ctk.CTkLabel(cel, text="" if img else "—", image=img, width=70, height=70, fg_color=SUAVE if not img else "transparent",
-                         corner_radius=10).pack()
-            cb = ctk.CTkCheckBox(cel, text="usar", width=20, command=self._contar, **{**sw, "font": F(11)})
-            if i < 3:
-                cb.select()
-            cb.pack(pady=(2, 0))
-            self.marcadas.append((cb, f))
-        if not self.fotos:
-            ctk.CTkLabel(grade, text="A ficha ainda não tem foto. Adicione pelo menos uma.", font=F(12), text_color=AMBAR).grid(row=0, column=0)
+        self._assinatura = None
+        self._desenhar_fotos_ref(primeira=True)
 
         self.vars = [v for v in self.d.get("variacoes") or [] if isinstance(v, dict)]
         self.nomes_var = [str(v.get("valor") or f"Opção {i + 1}") for i, v in enumerate(self.vars)] or ["Produto"]
@@ -6306,6 +6299,7 @@ class ImagensIA(Dialogo):
             self.var_menu.set(self.nomes_var[self._indice_sem_imagem(0)])
         self._trocou_var()
         self._contar()
+        self.after(1200, self._vigiar_fotos)
         if modo != "canva" and not self.chave:
             self.lbl_rod.configure(text="Falta a chave do Gemini em Configurações (a mesma do título e descrição).")
             self.bt_ok.configure(state="disabled")
@@ -6391,6 +6385,88 @@ class ImagensIA(Dialogo):
         ed.desenhar_fotos()
         self._trocou_var()
 
+    @staticmethod
+    def _chave_foto(f):
+        try:
+            return str(Path(f.caminho).resolve()).lower()
+        except Exception:
+            return str(f.caminho).lower()
+
+    def _desenhar_fotos_ref(self, primeira=False):
+        """Fotos do produto com o "usar". Lembra o que você marcou; foto nova entra desmarcada."""
+        ed = self.editor
+        self.fotos = [f for f in ed.fotos if not f.removida]
+        self._assinatura = tuple(self._chave_foto(f) for f in self.fotos)
+        lembradas = ed._fotos_ref
+        for cb, f in self.marcadas:          # guarda o estado atual antes de redesenhar
+            lembradas[self._chave_foto(f)] = bool(cb.get())
+        for w in self.grade.winfo_children():
+            w.destroy()
+        self.marcadas = []
+        sw = self._sw
+        for i, f in enumerate(self.fotos[:24]):
+            cel = ctk.CTkFrame(self.grade, fg_color="transparent")
+            cel.grid(row=i // 4, column=i % 4, padx=3, pady=3)
+            img = miniatura(f.caminho, 70)
+            self.app._refs.append(img)
+            ctk.CTkLabel(cel, text="" if img else "—", image=img, width=70, height=70, fg_color=SUAVE if not img else "transparent",
+                         corner_radius=10).pack()
+            cb = ctk.CTkCheckBox(cel, text="usar", width=20, command=lambda f=f: self._marcou(f), **{**sw, "font": F(11)})
+            k = self._chave_foto(f)
+            if (lembradas[k] if k in lembradas else (primeira and not lembradas and i < 3)):
+                cb.select()
+            cb.pack(pady=(2, 0))
+            self.marcadas.append((cb, f))
+        if not self.fotos:
+            ctk.CTkLabel(self.grade, text="A ficha ainda não tem foto. Adicione pelo menos uma.", font=F(12), text_color=AMBAR).grid(row=0, column=0)
+        if not primeira:
+            self._contar()
+
+    ARQ_MARCADAS = Path(__file__).with_name("fotos_marcadas_ia.json")
+
+    def _ler_marcadas(self):
+        """O que você marcou da outra vez nas fotos desta ficha (fica guardado no PC)."""
+        try:
+            tudo = json.loads(self.ARQ_MARCADAS.read_text(encoding="utf-8"))
+            pasta = str(getattr(self.editor.ficha, "pasta", "") or "").lower()
+            return dict(tudo.get(pasta) or {}) if pasta else {}
+        except Exception:
+            return {}
+
+    def _gravar_marcadas(self):
+        try:
+            pasta = str(getattr(self.editor.ficha, "pasta", "") or "").lower()
+            if not pasta:
+                return
+            try:
+                tudo = json.loads(self.ARQ_MARCADAS.read_text(encoding="utf-8"))
+            except Exception:
+                tudo = {}
+            tudo[pasta] = self.editor._fotos_ref
+            self.ARQ_MARCADAS.write_text(json.dumps(tudo, ensure_ascii=False), encoding="utf-8")
+        except Exception:
+            pass
+
+    def _marcou(self, f):
+        cb = next((c for c, x in self.marcadas if x is f), None)
+        if cb is not None:
+            self.editor._fotos_ref[self._chave_foto(f)] = bool(cb.get())
+            self.editor._fotos_ref_mexeu = True
+            self._gravar_marcadas()
+        self._contar()
+
+    def _vigiar_fotos(self):
+        """Foto adicionada ou tirada no editor (ou baixada do Canva): aparece aqui sem perder as marcadas."""
+        try:
+            if not self.winfo_exists():
+                return
+            atual = tuple(self._chave_foto(f) for f in self.editor.fotos if not f.removida)
+            if atual != self._assinatura:
+                self._desenhar_fotos_ref()
+            self.after(1200, self._vigiar_fotos)
+        except Exception:
+            pass
+
     def _trocou_var(self):
         idx, var = self._var_atual()
         if hasattr(self, "lbl_dest"):
@@ -6400,9 +6476,9 @@ class ImagensIA(Dialogo):
         self.extra.delete("1.0", "end")
         if var.get("canva_extra") or (l is not None and l.canva_extra.valor()):
             self.extra.insert("1.0", (l.canva_extra.valor() if l is not None else None) or var.get("canva_extra") or "")
-        # marca as fotos desta variação (as dela e as que valem para todas)
+        # marca as fotos desta variação (as dela e as que valem para todas), se você ainda não escolheu à mão
         cor = self.editor._cor_da_linha(l) if l is not None else None
-        for cb, f in self.marcadas:
+        for cb, f in ([] if getattr(self.editor, "_fotos_ref_mexeu", False) else self.marcadas):
             dela = f.uso == "todas" or (l is not None and (f.de(l) or (isinstance(f.uso, str) and cor and f.uso == f"cor:{cor}")))
             if l is None:
                 dela = f.uso != "nao"
@@ -6410,7 +6486,7 @@ class ImagensIA(Dialogo):
                 cb.select()
             else:
                 cb.deselect()
-        if not self._escolhidas():          # variação sem foto real: usa as fotos reais do produto como referência
+        if not self._escolhidas() and not getattr(self.editor, "_fotos_ref_mexeu", False):  # variação sem foto real: usa as fotos reais do produto
             for cb, f in self.marcadas[:3]:
                 cb.select()
         kit = recursos.kit_da_variacao(var)
@@ -6808,7 +6884,7 @@ class ImagensIA(Dialogo):
             self.criadas = []
             self.destinos = []
             self.vazio.pack(pady=60)
-            self.fotos = [f for f in ed.fotos if not f.removida]
+            self._desenhar_fotos_ref()
             self.app.toast(f"{total} imagem(ns) na variação. Agora a próxima.", VERDE)
             self._proxima_sem()
             self._botao_add()

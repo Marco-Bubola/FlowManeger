@@ -1,5 +1,5 @@
 {
-  "versao": 45,
+  "versao": 46,
   "data": "2026-11-28",
   "arquivos": [
     "janela.pyw",
@@ -14,12 +14,12 @@
     "instalar.bat"
   ],
   "novidades": [
+    "Criar imagens (Canva/Gemini): as fotos que você marca em “usar” ficam guardadas, mesmo fechando a janela ou o robô.",
+    "Foto nova adicionada na ficha (ou baixada do Canva) aparece na hora em “Fotos do produto”, desmarcada, sem apagar as que você já tinha marcado.",
     "Botão \"🎨 Adicionar cor à escolha\" ao lado de \"＋ Adicionar variação\": cria a variação Cor à escolha e você marca o que o cliente pode escolher no site (cor do ferro, estofado, madeira...).",
     "A linha Cor à escolha mostra as cores marcadas, com Editar e Tirar. Fica sob encomenda (15 dias).",
     "Ao subir, o site liga essas listas na variação: o cliente escolhe na página do produto e o pedido chega com o que ele escolheu.",
     "Conjuntos no editor: cada opção mostra as peças dela (foto, variação e preço da mesa, das banquetas...) e a soma do preço, do custo e quantos dá para montar.",
-    "Opção de conjunto sem foto própria usa as fotos das peças (aparece em Fotos como \"fotos das peças\").",
-    "Venda e custo vazios numa opção de conjunto = soma das peças (o valor aparece em cinza). Digitar um valor fixa o preço daquela opção.",
-    "Conjunto não aparece mais como \"sem preço\" ou \"sem custo\" em Falta resolver."
+    "Opção de conjunto sem foto própria usa as fotos das peças (aparece em Fotos como \"fotos das peças\")."
   ]
 }
