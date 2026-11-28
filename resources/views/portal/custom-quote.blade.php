@@ -68,7 +68,8 @@
                             <div class="cq-swatches">
                                 @foreach($options as $o)
                                     <label class="cq-sw" :class="picked['Opção'] === @js($o) ? 'on' : ''">
-                                        <input type="radio" name="cores[Opção]" value="{{ $o }}" x-model="picked['Opção']" style="display:none"><i style="background: linear-gradient(135deg,#ddd,#bbb)"></i>{{ $o }}
+                                        @php $dts = $optionDots[$o] ?? []; @endphp
+                                        <input type="radio" name="cores[Opção]" value="{{ $o }}" x-model="picked['Opção']" style="display:none"><i style="background: {{ count($dts) > 1 ? 'linear-gradient(135deg,' . $dts[0] . ' 50%,' . $dts[1] . ' 50%)' : ($dts[0] ?? 'linear-gradient(135deg,#ddd,#bbb)') }}"></i>{{ $o }}
                                     </label>
                                 @endforeach
                             </div>
@@ -90,18 +91,25 @@
                 </label>
 
                 @if($colorGroups)
-                    <div class="cq-label">Cores <small>Escolha o que quiser em cada parte (pode deixar em branco)</small>
+                    <div class="cq-label">Cores <small>{{ ($fromCatalog ?? false) && $product ? 'As cores que a loja trabalha para esta peça. Escolha em cada parte (pode deixar em branco).' : 'Escolha o que quiser em cada parte (pode deixar em branco)' }}</small>
                         <div style="display:flex;flex-direction:column;gap:.5rem">
                             @foreach($colorGroups as $g)
                                 <details class="cq-group">
                                     <summary><span>{{ $g['name'] }}</span><span class="cq-picked" x-text="picked[@js($g['name'])] || ''"></span><i class="fas fa-chevron-down cq-muted" style="margin-left:{{ '.4rem' }}"></i></summary>
                                     <div class="cq-group-body">
-                                        <div class="cq-swatches">
-                                            @foreach($g['items'] as $c)
-                                                <label class="cq-sw" :class="picked[@js($g['name'])] === @js($c[0]) ? 'on' : ''">
-                                                    <input type="radio" name="cores[{{ $g['name'] }}]" value="{{ $c[0] }}" x-model="picked[@js($g['name'])]" style="display:none"><i style="background: {{ $c[1] }}"></i>{{ $c[0] }}
-                                                </label>
-                                            @endforeach
+                                        @foreach(collect($g['items'])->groupBy(fn ($c) => $c[2] ?? '') as $mat => $items)
+                                            @if($mat !== '' && ($g['part'] ?? '') === 'estofado')
+                                                <p class="cq-mat">{{ $mat }} <small>{{ count($items) }} {{ count($items) === 1 ? 'cor' : 'cores' }}</small></p>
+                                            @endif
+                                            <div class="cq-swatches">
+                                                @foreach($items as $c)
+                                                    <label class="cq-sw" :class="picked[@js($g['name'])] === @js($c[0]) ? 'on' : ''">
+                                                        <input type="radio" name="cores[{{ $g['name'] }}]" value="{{ $c[0] }}" x-model="picked[@js($g['name'])]" style="display:none"><i style="{{ ! empty($c[3]) ? "background:url('" . e($c[3]) . "') center/cover" : 'background: ' . $c[1] }}"></i>{{ ($fromCatalog ?? false) && ($g['part'] ?? '') === 'estofado' && $mat !== '' ? ($c[5] ?? $c[0]) : $c[0] }}@if(! empty($c[4]) && $c[4] > 0)<em class="cq-x">+ {{ \App\Services\Quotes\QuoteService::money($c[4]) }}</em>@endif
+                                                    </label>
+                                                @endforeach
+                                            </div>
+                                        @endforeach
+                                        <div class="cq-swatches" style="margin-top:.4rem">
                                             <button type="button" class="cq-sw" x-show="picked[@js($g['name'])]" @click="picked[@js($g['name'])] = ''"><i class="fas fa-xmark" style="border:0;display:flex;align-items:center;justify-content:center"></i>Tirar</button>
                                         </div>
                                     </div>

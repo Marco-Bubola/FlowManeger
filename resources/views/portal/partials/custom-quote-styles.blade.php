@@ -69,6 +69,10 @@
     .cq-group summary::-webkit-details-marker { display: none; }
     .cq-group[open] summary { border-bottom: 1px solid var(--ml-line, #eee); }
     .cq-group-body { padding: .8rem .9rem; }
+    .cq-mat { margin: .7rem 0 .4rem; font-size: .72rem; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: var(--ml-muted, #777); }
+    .cq-mat:first-child { margin-top: 0; }
+    .cq-mat small { text-transform: none; letter-spacing: 0; font-weight: 600; }
+    .cq-sw .cq-x { font-style: normal; font-size: .7rem; color: var(--ml-muted, #777); margin-left: .15rem; }
     .cq-picked { margin-left: auto; font-size: .78rem; font-weight: 700; color: var(--ml-blue-dark, #6d28d9); }
     .cq-drop { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .3rem; padding: 1.2rem; border-radius: 14px; border: 2px dashed color-mix(in srgb, var(--ml-blue, #8b5cf6) 55%, transparent); background: var(--ml-soft, #f5f3ff); color: var(--ml-blue-dark, #6d28d9); font-weight: 800; cursor: pointer; text-align: center; }
     .cq-drop small { font-weight: 600; color: var(--ml-muted, #888); }
