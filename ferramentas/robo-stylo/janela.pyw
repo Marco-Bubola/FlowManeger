@@ -3188,6 +3188,9 @@ class LinhaVariacao(ctk.CTkFrame):
         self.pecas = []
         self.conta = None
         self.caixa_pecas = ctk.CTkFrame(self, fg_color=ROXO_CLARO, corner_radius=14)
+        self.caixa_esc = ctk.CTkFrame(self, fg_color=ROXO_CLARO, corner_radius=14)
+        if v.get("escolhas"):
+            self.desenhar_escolhas()
         if v.get("componentes"):
             if not motor.numero(v.get("estoque")):
                 self.estoque.definir(None)  # o estoque do conjunto é o das peças
@@ -3195,6 +3198,40 @@ class LinhaVariacao(ctk.CTkFrame):
         self._selos()
         self._pintar()
         self.calc()
+
+    def desenhar_escolhas(self):
+        """O que o cliente escolhe no site nesta variação (cor do ferro, estofado...)."""
+        for w in self.caixa_esc.winfo_children():
+            w.destroy()
+        esc = [e for e in self.original.get("escolhas") or [] if isinstance(e, dict) and e.get("itens")]
+        if not esc:
+            self.caixa_esc.grid_forget()
+            return
+        self.caixa_esc.grid(row=3, column=0, columnspan=2, sticky="ew", padx=12, pady=(0, 10))
+        ctk.CTkLabel(self.caixa_esc, text="🎨  O cliente escolhe", font=F(11, "bold"), text_color=ROXO_TXT).pack(side="left", padx=(12, 8), pady=8)
+        dados = recursos.ler_cores()
+        for e in esc:
+            chip = ctk.CTkFrame(self.caixa_esc, fg_color=PAINEL, corner_radius=12, border_width=1, border_color=VIDRO_BORDA)
+            chip.pack(side="left", padx=3, pady=6)
+            bolas = ctk.CTkFrame(chip, fg_color="transparent")
+            bolas.pack(side="left", padx=(8, 4))
+            for nome in e["itens"][:5]:
+                ctk.CTkFrame(bolas, width=12, height=12, corner_radius=6, border_width=1, border_color=BORDA,
+                             fg_color=recursos.hex_da_cor(e.get("grupo"), nome, dados) or "#888888").pack(side="left", padx=1)
+            n = len(e["itens"])
+            txt = f"{e.get('nome')}: " + (", ".join(e["itens"]) if n <= 3 else f"{', '.join(e['itens'][:2])} e mais {n - 2}")
+            ctk.CTkLabel(chip, text=cortar(txt, 46), font=F(11), text_color=TEXTO).pack(side="left", padx=(2, 10), pady=4)
+        Botao(self.caixa_esc, "Editar", "fantasma", width=64, height=26, font=F(11, "bold"),
+              command=lambda: self.editor.cor_a_escolha(self)).pack(side="right", padx=10)
+        Botao(self.caixa_esc, "Tirar", "fantasma", width=54, height=26, font=F(11),
+              command=self._tirar_escolhas).pack(side="right")
+        self.selo_kit.configure(text="  sob encomenda  ")
+        self.selo_kit.grid(row=0, column=3, padx=(8, 0))
+
+    def _tirar_escolhas(self):
+        self.original.pop("escolhas", None)
+        self.desenhar_escolhas()
+        self._selos()
 
     def atualizar_pecas(self):
         """Mostra de quais peças a opção do conjunto é feita (foto, variação, preço) e o que soma."""
@@ -3284,7 +3321,11 @@ class LinhaVariacao(ctk.CTkFrame):
 
     def _selos(self):
         n = self.kit.valor() or 1
-        if getattr(self, "pecas", None):
+        if self.original.get("escolhas") and not getattr(self, "pecas", None):
+            self.selo_kit.configure(text="  sob encomenda  ")
+            self.selo_kit.grid(row=0, column=3, padx=(8, 0))
+            self.bt_kit.pack_forget()
+        elif getattr(self, "pecas", None):
             self.selo_kit.configure(text="  conjunto  ")
             self.selo_kit.grid(row=0, column=3, padx=(8, 0))
             self.bt_kit.pack_forget()
@@ -4283,8 +4324,12 @@ class Editor(ctk.CTkFrame):
             if isinstance(v, dict):
                 self.adicionar_variacao(v, redesenhar=False)
         self._desenhar_var()
-        Botao(s, "＋  Adicionar variação", "suave", width=170, command=lambda: self.adicionar_variacao()).grid(
-            row=5, column=0, columnspan=4, sticky="w", padx=20, pady=(8, 16))
+        bts = ctk.CTkFrame(s, fg_color="transparent")
+        bts.grid(row=5, column=0, columnspan=4, sticky="w", padx=20, pady=(8, 16))
+        Botao(bts, "＋  Adicionar variação", "suave", width=170, command=lambda: self.adicionar_variacao()).pack(side="left")
+        self.bt_ce = bt_ce = Botao(bts, "🎨  Adicionar cor à escolha", "suave", width=210, command=lambda: self.cor_a_escolha())
+        bt_ce.pack(side="left", padx=(8, 0))
+        dica(bt_ce, "Uma variação \"Cor à escolha\": o cliente escolhe no site a cor do ferro, o estofado, a madeira... (sob encomenda)")
         self._contar_marcadas()
 
     def marcadas_var(self):
@@ -4398,6 +4443,56 @@ class Editor(ctk.CTkFrame):
                 self.var_por.set("Tamanho")
             l.valor.focus_set()
         return l
+
+    # ---- cor à escolha do cliente (listas do catálogo do site)
+    ROTULO_GRUPO = {"ferragem": "Cor da ferragem", "corano": "Estofado", "tecido": "Estofado", "madeira": "Madeira"}
+
+    def linha_cor_a_escolha(self):
+        return next((l for l in self.linhas if l.original.get("escolhas")
+                     or re.match(r"(?i)\s*cor\s+[àa]\s+escolha", l.valor.get() or "")), None)
+
+    def cor_a_escolha(self, linha=None):
+        linha = linha or self.linha_cor_a_escolha()
+        marcadas = {}
+        for e in (linha.original.get("escolhas") if linha else None) or []:
+            if isinstance(e, dict) and e.get("grupo"):
+                marcadas.setdefault(e["grupo"], set()).update(e.get("itens") or [])
+
+        def usar(marc, dados):
+            grupos = {g["chave"]: g for g in dados["grupos"]}
+            esc = []
+            for chave, nomes in marc.items():
+                g = grupos.get(chave) or {}
+                site = g.get("site") or {}
+                meta = next((site.get(n) for n in nomes if site.get(n)), None) or {}
+                tipo, lista, _t = recursos._tipo_do_grupo(g) if g else ("outro", None, None)
+                esc.append({"grupo": chave, "nome": self.ROTULO_GRUPO.get(chave) or g.get("nome") or chave,
+                            "tipo": meta.get("tipo") or tipo, "lista": meta.get("lista") or lista or g.get("nome"),
+                            "itens": list(nomes), "ids": [site[n]["id"] for n in nomes if site.get(n, {}).get("id")]})
+            alvo = linha
+            if alvo is None:
+                base = self.linhas[0].dados() if self.linhas else {}
+                v = self._nova_base()
+                cod0 = str(base.get("codigo") or "")
+                raiz = cod0.rsplit("-", 1)[0] if "-" in cod0 else (str(self.dados.get("codigo") or "").strip() or cod0)
+                usados = {l.codigo.get().strip().lower() for l in self.linhas}
+                cod = f"{raiz}-CE" if raiz else ""
+                n = 2
+                while cod and cod.lower() in usados:
+                    cod, n = f"{raiz}-CE{n}", n + 1
+                v.update({"valor": "Cor à escolha", "codigo": cod, "venda": base.get("venda"), "custo": base.get("custo"),
+                          "estoque": 0, "sob_encomenda": True, "embalagem": base.get("embalagem") or {},
+                          "medidas_peca_cm": base.get("medidas_peca_cm") or {}, "fotos": []})
+                if not motor.numero(v.get("prazo_dias")) and not motor.numero(self.dados.get("prazo_dias")):
+                    v["prazo_dias"] = 15
+                alvo = self.adicionar_variacao(v)
+                if alvo is None:
+                    return
+            alvo.original["escolhas"] = esc
+            alvo.original["sob_encomenda"] = True
+            alvo.desenhar_escolhas()
+            self.app.toast("Cor à escolha: " + " · ".join(f"{e['nome']} ({len(e['itens'])})" for e in esc))
+        EscolherCores(self.app, usar, marcadas=marcadas, escolhas=True)
 
     def duplicar_variacao(self, linha):
         v = json.loads(json.dumps(linha.dados(), default=str))
@@ -5681,10 +5776,20 @@ class EscolherCores(Dialogo):
     Sem `ao_usar` a janela só serve para cadastrar e apagar cores (aberta em Configurações).
     """
 
-    def __init__(self, app, ao_usar=None, multiplicar=1, marcadas=None, unica=False):
+    def __init__(self, app, ao_usar=None, multiplicar=1, marcadas=None, unica=False, escolhas=False):
+        self.escolhas = escolhas
+        if escolhas:
+            super().__init__(app, "Cor à escolha do cliente",
+                             "Marque o que o cliente pode escolher no site (cor do ferro, estofado, madeira, tampo...). "
+                             "Cada grupo marcado vira uma lista para ele escolher na página do produto.", larg=760, alt=680)
+            self._montar(ao_usar, multiplicar, marcadas, unica)
+            return
         super().__init__(app, "Minhas cores", "Escolha uma cor de cada grupo para esta variação." if unica else "Marque as cores desta peça. Se marcar ferragem e corano, o robô cria cada "
                          "combinação (ex.: Preto com corano Verde)." if ao_usar else
                          "As cores que você usa. Elas aparecem para marcar em Variações › Escolher cores.", larg=760, alt=680)
+        self._montar(ao_usar, multiplicar, marcadas, unica)
+
+    def _montar(self, ao_usar, multiplicar, marcadas, unica):
         self.ao_usar, self.multiplicar, self.unica = ao_usar, max(multiplicar, 1), unica
         self.dados = recursos.ler_cores_com_site()      # com o robô conectado: o catálogo do site (Estofados e cores)
         self.marcadas = {k: set(v) for k, v in (marcadas or {}).items()}
@@ -5698,7 +5803,7 @@ class EscolherCores(Dialogo):
                 w.grid(row=0, column=3, padx=(6, 0))     # Cancelar vai para o fim
             self.bt_editar = Botao(self.rod, "Cadastrar / apagar", "fantasma", width=150, command=self._alternar_edicao)
             self.bt_editar.grid(row=0, column=1, padx=6)
-            self.botao_ok("Usar estas cores", self._usar)
+            self.botao_ok("Usar no Cor à escolha" if self.escolhas else "Usar estas cores", self._usar)
         self.desenhar()
 
     def _alternar_edicao(self):
@@ -5846,6 +5951,12 @@ class EscolherCores(Dialogo):
         if not self.ao_usar:
             self.lbl_rod.configure(text="As mudanças já ficam salvas.")
             return
+        if self.escolhas:
+            grupos = [k for k, v in self.marcadas.items() if v]
+            n = sum(len(v) for v in self.marcadas.values())
+            self.lbl_rod.configure(text=f"{len(grupos)} lista(s) para o cliente · {n} opção(ões)" if n else "Marque o que o cliente pode escolher.",
+                                   text_color=MUDO)
+            return
         n = len(self.combinacoes())
         total = n * self.multiplicar
         t = f"{n} cor(es)" + (f" × {self.multiplicar} = {total} variações" if self.multiplicar > 1 and n else "")
@@ -5854,6 +5965,15 @@ class EscolherCores(Dialogo):
         self.lbl_rod.configure(text=t, text_color=VERMELHO if total > 40 else MUDO)
 
     def _usar(self):
+        if self.escolhas:
+            marc = {k: sorted(v) for k, v in self.marcadas.items() if v}
+            if not marc:
+                self.lbl_rod.configure(text="Marque pelo menos uma opção.", text_color=AMBAR)
+                return
+            dados = self.dados
+            self.destroy()
+            self.ao_usar(marc, dados)
+            return
         comb = self.combinacoes()
         if not comb:
             self.lbl_rod.configure(text="Marque pelo menos uma cor.", text_color=AMBAR)
