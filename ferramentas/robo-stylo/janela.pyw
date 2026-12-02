@@ -397,7 +397,7 @@ class App(ctk.CTk):
         self.geometry(f"{larg}x{alt}+{max((sw - int(larg * self.escala)) // 2, 0)}+{max((sh - int(alt * self.escala)) // 2 - 20, 0)}")
         self.minsize(int(1000 / self.escala), int(620 / self.escala))
         if (sw <= 1440 or sh <= 820) and sys.platform.startswith("win"):
-            self.after(60, lambda: self.state("zoomed"))
+            self.after(250, self._maximizar)
         self.configure(fg_color=FUNDO)
         if ICONE.exists() and sys.platform.startswith("win"):
             try:
@@ -1522,6 +1522,27 @@ class App(ctk.CTk):
         self.clipboard_clear()
         self.clipboard_append(texto)
         self.toast("Questionário copiado. Cole numa IA (Ctrl+V) com as fotos.")
+
+    def _maximizar(self, tentativa=0):
+        """Abre em tela cheia de verdade. Às vezes o Windows marca "maximizado" (os dois quadradinhos), mas a
+        janela fica pequena; aí o robô desmaximiza e maximiza de novo até ela ocupar a tela."""
+        try:
+            self.update_idletasks()
+            sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
+            if self.state() != "zoomed":
+                if tentativa:                 # a pessoa tirou do maximizado: respeita
+                    return
+                self.state("zoomed")
+            elif self.winfo_width() < sw * 0.9 or self.winfo_height() < sh * 0.75:
+                self.state("normal")
+                self.update_idletasks()
+                self.geometry(f"{int((sw - 20) / self.escala)}x{int((sh - 80) / self.escala)}+0+0")
+                self.update_idletasks()
+                self.state("zoomed")
+            if tentativa < 4:
+                self.after(600, lambda: self._maximizar(tentativa + 1))
+        except Exception:
+            pass
 
     def _conferir_atalho(self):
         """Cria (uma vez por versão) os atalhos com o ícone na Área de Trabalho e no menu Iniciar."""

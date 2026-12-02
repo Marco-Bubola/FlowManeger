@@ -1,5 +1,5 @@
 {
-  "versao": 47,
+  "versao": 48,
   "data": "2026-12-02",
   "arquivos": [
     "janela.pyw",
@@ -14,6 +14,7 @@
     "instalar.bat"
   ],
   "novidades": [
+    "Tela cheia: o robô abre ocupando a tela toda de verdade (antes às vezes ficava marcado como maximizado, mas pequeno e bagunçado).",
     "Criar no Canva: botão novo “⚡ Robô faz TODAS as variações”. Ele cria as imagens da variação, adiciona nela, passa para a próxima sem imagem e recomeça sozinho, até acabar.",
     "O Canva fica aberto entre uma variação e outra (cada variação numa conversa nova), então a verificação de humano aparece menos.",
     "O mesmo botão vira “■ Parar todas as variações”. Se uma variação não gerar nenhuma imagem, ele para ali e mostra o motivo.",
