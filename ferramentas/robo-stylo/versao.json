@@ -17,6 +17,7 @@
     "Criar no Canva: botão novo “⚡ Robô faz TODAS as variações”. Ele cria as imagens da variação, adiciona nela, passa para a próxima sem imagem e recomeça sozinho, até acabar.",
     "O Canva fica aberto entre uma variação e outra (cada variação numa conversa nova), então a verificação de humano aparece menos.",
     "O mesmo botão vira “■ Parar todas as variações”. Se uma variação não gerar nenhuma imagem, ele para ali e mostra o motivo.",
-    "O botão de antes (uma variação por vez) continua igual."
+    "O botão de antes (uma variação por vez) continua igual.",
+    "Atualizar robô: se o GitHub der “limite excedido” (403), ele baixa a versão nova por outro caminho, sem esperar."
   ]
 }

@@ -1861,8 +1861,17 @@ def _api(cfg, caminho, cru=False, timeout=20):
     token = (cfg.get("atualizar_token") or "").strip()
     if token:
         req.add_header("Authorization", f"Bearer {token}")
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return r.read()
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.read()
+    except urllib.error.HTTPError as e:
+        # limite do GitHub (60 por hora sem token): arquivo vem pelo raw, que não conta nesse limite
+        m = re.fullmatch(r"contents/(.+)\?ref=(.+)", caminho)
+        if not (cru and m and e.code in (403, 429)):
+            raise
+        url = f"https://raw.githubusercontent.com/{repo}/{m.group(2)}/{m.group(1)}"
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "robo-stylo"}), timeout=timeout) as r:
+            return r.read()
 
 
 def checar_atualizacao(cfg):
@@ -1870,10 +1879,15 @@ def checar_atualizacao(cfg):
     cfg = cfg or {}
     ref = (cfg.get("atualizar_ref") or "claude/project-thread-l778hs").strip()
     pasta = (cfg.get("atualizar_pasta") or "ferramentas/robo-stylo").strip().strip("/")
-    commits = json.loads(_api(cfg, f"commits?sha={urllib.request.quote(ref, safe='')}&path={pasta}&per_page=1"))
-    if not commits:
-        return None
-    sha = commits[0]["sha"]
+    try:
+        commits = json.loads(_api(cfg, f"commits?sha={urllib.request.quote(ref, safe='')}&path={pasta}&per_page=1"))
+        if not commits:
+            return None
+        sha = commits[0]["sha"]
+    except urllib.error.HTTPError as e:
+        if e.code not in (403, 429):        # limite do GitHub: lê direto do branch pelo raw
+            raise
+        sha = ref
     nova = json.loads(_api(cfg, f"contents/{pasta}/{VERSAO_ARQ}?ref={sha}", cru=True))
     if int(nova.get("versao") or 0) <= int(versao_local().get("versao") or 0):
         return None
