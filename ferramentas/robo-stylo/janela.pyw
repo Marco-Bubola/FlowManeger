@@ -6168,6 +6168,10 @@ class ImagensIA(Dialogo):
         self.fotos = [f for f in editor.fotos if not f.removida]
         self.criadas = []          # [{"estilo", "rotulo", "dado", "var", "check"}]
         self.rodando = False
+        self.bt_todas = None       # "Robô faz TODAS as variações" (só no Canva com mais de uma variação)
+        self._todas = False        # está fazendo todas as variações, uma atrás da outra
+        self._jobs = None          # fila de variações para o navegador do Canva que fica aberto
+        self._feitas = set()
         sw = dict(font=F(13), text_color=TEXTO, fg_color=ROXO, hover_color=ROXO, border_color=BORDA, checkbox_width=20, checkbox_height=20)
 
         esq = ctk.CTkScrollableFrame(self.corpo, fg_color="transparent", width=360)
@@ -6260,6 +6264,13 @@ class ImagensIA(Dialogo):
             ctk.CTkLabel(passos, text="Marque fotos, variação e imagens e toque em “⚡ Robô cria no Canva”. Não mexa na janela do "
                                       "Canva enquanto ele trabalha (na primeira vez, entre na sua conta lá).",
                          font=F(11), text_color=TEXTO, anchor="w", justify="left", wraplength=560).pack(fill="x", padx=12, pady=6)
+            if len(self.vars) > 1:
+                self.bt_todas = Botao(passos, "⚡  Robô faz TODAS as variações (uma atrás da outra)", "primario", height=34,
+                                      font=F(13, "bold"), command=self.robo_todas)
+                self.bt_todas.pack(fill="x", padx=12, pady=(0, 4))
+                ctk.CTkLabel(passos, text="Ele cria as imagens, adiciona na variação, passa para a próxima sem imagem e "
+                                          "recomeça, até acabar. Usa as fotos e imagens marcadas de cada variação.",
+                             font=F(11), text_color=MUDO, anchor="w", justify="left", wraplength=560).pack(fill="x", padx=12, pady=(0, 8))
             self.pedidos = ctk.CTkFrame(dir_, fg_color="transparent", height=1)
             self.pedidos.grid(row=1, column=0, sticky="ew")
             self.capa_sw = ctk.CTkSwitch(dir_, text="A primeira imagem marcada vira a capa", progress_color=ROXO, font=F(12), text_color=TEXTO)
@@ -6533,12 +6544,15 @@ class ImagensIA(Dialogo):
 
     def _contar(self):
         if self.modo == "canva":
-            if self.rodando:
+            if self.rodando or self._todas:
                 return
             n = sum(1 for cb, *_ in self.estilos if cb.get())
             self.bt_ok.configure(state="normal" if n and self._escolhidas() else "disabled",
                                  text=f"⚡  Robô cria {n} no Canva" if n else "⚡  Robô faz tudo no Canva")
             self.bt_manual.configure(state="normal" if n and self._escolhidas() else "disabled")
+            if self.bt_todas is not None:
+                self.bt_todas.configure(state="normal" if n else "disabled",
+                                        text="⚡  Robô faz TODAS as variações (uma atrás da outra)")
             if not self.criadas:
                 self.lbl_rod.configure(text="" if self._escolhidas() else "Marque pelo menos uma foto do produto.")
             return
@@ -6649,8 +6663,57 @@ class ImagensIA(Dialogo):
         self.vazio.pack_forget()
         self.lbl_rod.configure(text="Abrindo o Canva IA…")
         link = (self.app.cfg["robo"].get("canva_link") or "").strip() or "https://www.canva.com/ai"
-        fila, total = self.app.fila, len(pedidos)
+        fila = self.app.fila
         pasta_robo = Path(motor.__file__).resolve().parent
+        aviso, receber = self._aviso_canva(fotos), self._receber_canva(idx)
+
+        antigo = getattr(self, "_fechar_canva", None)
+        if antigo is not None:
+            antigo.set()                      # fecha o navegador da tentativa anterior
+        fechar = self._fechar_canva = threading.Event()
+
+        def rodar():
+            import traceback
+            cv = motor.CanvaIA(link, avisar=aviso, parar=lambda: self._parar_canva, pasta_erro=pasta_robo)
+            deixar_aberto = False
+            try:
+                cv.criar(fotos, pedidos, receber)
+                fila.put(("canva_fim", None, (self, None)))
+            except motor.Parar:
+                fila.put(("canva_fim", None, (self, "Parado. As imagens que já vieram ficaram aqui.")))
+            except Exception as e:
+                deixar_aberto = True
+                fila.put(("canva_fim", None, (self, self._msg_erro_canva(e, pasta_robo, traceback.format_exc()))))
+            finally:
+                if deixar_aberto:             # o navegador fica aberto até fechar esta janela ou tentar de novo
+                    self._esperar_fechar(cv, fechar)
+                cv.fechar()
+        threading.Thread(target=rodar, daemon=True).start()
+
+    @staticmethod
+    def _msg_erro_canva(e, pasta_robo, tb):
+        try:
+            (pasta_robo / "canva-erro.txt").write_text(tb, encoding="utf-8")
+        except Exception:
+            pass
+        msg = str(e).splitlines()[0] if str(e) else repr(e)
+        if "Executable doesn't exist" in msg or "playwright" in msg.lower() and "install" in msg.lower():
+            msg = "O navegador do robô não está instalado. Rode o instalar.bat de novo."
+        return (f"O robô parou: {msg}. Deixei a janela do Canva aberta para você ver. "
+                "Mande um print dela e do robô para eu ajustar.")
+
+    @staticmethod
+    def _esperar_fechar(cv, fechar):
+        while not fechar.is_set():
+            try:
+                if cv.page is None or cv.page.is_closed():
+                    break
+                cv.page.wait_for_timeout(1000)
+            except Exception:
+                break
+
+    def _aviso_canva(self, fotos):
+        fila = self.app.fila
 
         def aviso(t):
             if t == "login":
@@ -6675,6 +6738,11 @@ class ImagensIA(Dialogo):
                 fila.put(("canva_aviso", None, (self, f"Pedido {n} de {tot}: “{rot}”. Esperando o Canva criar e baixando… "
                                                       "(não mexa na janela do Canva)")))
 
+        return aviso
+
+    def _receber_canva(self, idx):
+        fila = self.app.fila
+
         def receber(k, rot, n, tot, dados, erro):
             if not dados:
                 fila.put(("ia_imagem", None, (self, k, rot, idx, None, erro or "sem imagem", n, tot)))
@@ -6683,45 +6751,148 @@ class ImagensIA(Dialogo):
                 ultimo = j == len(dados) - 1
                 nome = rot if len(dados) == 1 else f"{rot} ({j + 1})"
                 fila.put(("ia_imagem", None, (self, k, nome, idx, d, None, n if ultimo else n - 1 if n > 1 else 0, tot, j == 0)))
+        return receber
 
+    # ---- todas as variações, uma atrás da outra (o navegador do Canva fica aberto entre elas)
+    def _job_variacao(self):
+        """Fotos e pedidos da variação aberta agora, ou None se faltar foto/imagem marcada."""
+        estilos = [(k, r) for cb, k, r in self.estilos if cb.get()]
+        if not estilos or not self._escolhidas():
+            return None
+        self._guardar_extra()
+        idx, var = self._var_atual()
+        pedidos = [(k, r, self._pedido(k, idx, var)) for k, r in estilos]
+        return idx, self._fotos_para_canva(), pedidos
+
+    def _rodando_variacao(self, idx):
+        self.rodando = True
+        self._parar_canva = False
+        self.bt_ok.configure(state="disabled")
+        self.bt_manual.configure(state="disabled")
+        self.vazio.pack_forget()
+        nome = self.nomes_var[idx] if idx is not None and idx < len(self.nomes_var) else "Produto"
+        faltam = sum(1 for i in range(len(self.vars)) if not self._n_imagens(i) and (self._linha(i) is None or self._linha(i).ativa))
+        self.lbl_rod.configure(text=f"Fazendo “{nome}” ({len(self._feitas) + 1}ª · faltam {faltam} sem imagem)…")
+
+    def robo_todas(self):
+        """Cria as imagens da variação, adiciona, passa para a próxima sem imagem e recomeça até acabar."""
+        if self._todas:                       # o mesmo botão para
+            if self.rodando:                  # no meio de uma variação: o Canva para e avisa (canva_fim)
+                self._parar_canva = True
+                self._todas = False
+                if self._jobs is not None:
+                    self._jobs.put(None)
+                    self._jobs = None
+                self.bt_todas.configure(state="disabled", text="Parando…")
+            else:
+                self._todas_fim("Parado. As variações que já tinham terminado ficaram com as imagens.")
+            return
+        if self.rodando:
+            return
+        idx, _ = self._var_atual()
+        if idx is None:                       # "Todas as variações" no menu: começa pela primeira sem imagem
+            self.var_menu.set(self.nomes_var[self._indice_sem_imagem(0)])
+            self._trocou_var()
+        job = self._job_variacao()
+        if job is None:
+            self.lbl_rod.configure(text="Marque pelo menos uma foto do produto e um tipo de imagem.")
+            return
+        import queue as _q
+        self._todas = True
+        self._feitas = set()
+        self._jobs = _q.Queue()
+        self._jobs.put(job)
+        self.bt_todas.configure(state="normal", text="■  Parar todas as variações")
+        self.bt_ok.configure(state="disabled")
+        self.bt_manual.configure(state="disabled")
+        self._rodando_variacao(job[0])
+        link = (self.app.cfg["robo"].get("canva_link") or "").strip() or "https://www.canva.com/ai"
+        fila, jobs = self.app.fila, self._jobs
+        pasta_robo = Path(motor.__file__).resolve().parent
         antigo = getattr(self, "_fechar_canva", None)
         if antigo is not None:
-            antigo.set()                      # fecha o navegador da tentativa anterior
+            antigo.set()
         fechar = self._fechar_canva = threading.Event()
 
         def rodar():
             import traceback
-            cv = motor.CanvaIA(link, avisar=aviso, parar=lambda: self._parar_canva, pasta_erro=pasta_robo)
+            import queue as _q
+            cv = motor.CanvaIA(link, avisar=lambda t: None, parar=lambda: self._parar_canva, pasta_erro=pasta_robo)
             deixar_aberto = False
             try:
-                cv.criar(fotos, pedidos, receber)
-                fila.put(("canva_fim", None, (self, None)))
+                while not fechar.is_set():
+                    try:
+                        trabalho = jobs.get(timeout=1)
+                    except _q.Empty:
+                        continue
+                    if trabalho is None:
+                        break
+                    idx, fotos, pedidos = trabalho
+                    cv.avisar = self._aviso_canva(fotos)
+                    cv.criar(fotos, pedidos, self._receber_canva(idx))   # cada variação numa conversa nova do Canva IA
+                    fila.put(("canva_fim", None, (self, None)))
             except motor.Parar:
                 fila.put(("canva_fim", None, (self, "Parado. As imagens que já vieram ficaram aqui.")))
             except Exception as e:
-                try:
-                    (pasta_robo / "canva-erro.txt").write_text(traceback.format_exc(), encoding="utf-8")
-                except Exception:
-                    pass
-                msg = str(e).splitlines()[0] if str(e) else repr(e)
-                if "Executable doesn't exist" in msg or "playwright" in msg.lower() and "install" in msg.lower():
-                    msg = "O navegador do robô não está instalado. Rode o instalar.bat de novo."
                 deixar_aberto = True
-                fila.put(("canva_fim", None, (self, f"O robô parou: {msg}. Deixei a janela do Canva aberta para você ver. "
-                                                     "Mande um print dela e do robô para eu ajustar.")))
+                fila.put(("canva_fim", None, (self, self._msg_erro_canva(e, pasta_robo, traceback.format_exc()))))
             finally:
-                if deixar_aberto:             # o navegador fica aberto até fechar esta janela ou tentar de novo
-                    while not fechar.is_set():
-                        try:
-                            if cv.page is None or cv.page.is_closed():
-                                break
-                            cv.page.wait_for_timeout(1000)
-                        except Exception:
-                            break
+                if deixar_aberto:
+                    self._esperar_fechar(cv, fechar)
                 cv.fechar()
         threading.Thread(target=rodar, daemon=True).start()
 
+    def _todas_proxima(self):
+        """Uma variação terminou: adiciona as imagens marcadas e manda a próxima sem imagem."""
+        try:
+            if not self.winfo_exists() or not self._todas:
+                return
+        except Exception:
+            return
+        idx, _ = self._var_atual()
+        boas = [c for c in self.criadas if c["dado"] and c["check"] and c["check"].get()]
+        if not boas:
+            self._todas_fim(f"Nenhuma imagem saiu para “{self.var_menu.get()}”. Parei aqui; veja o motivo em cada uma.")
+            return
+        self._feitas.add(idx)
+        self.adicionar()                      # põe na variação e já troca para a próxima sem imagem
+        if not self.winfo_exists():
+            return
+        nxt, _ = self._var_atual()
+        l = self._linha(nxt)
+        if nxt is None or nxt in self._feitas or self._n_imagens(nxt) or (l is not None and not l.ativa):
+            self._todas_fim(f"Pronto: fiz {len(self._feitas)} variação(ões). Todas têm imagem agora. "
+                            "Confira e toque em Salvar ficha.", ok=True)
+            return
+        job = self._job_variacao()
+        if job is None:
+            self._todas_fim(f"Parei em “{self.var_menu.get()}”: não tem foto ou tipo de imagem marcado.")
+            return
+        self._rodando_variacao(job[0])
+        self._jobs.put(job)
+
+    def _todas_fim(self, msg, ok=False):
+        self._todas = False
+        if self._jobs is not None:
+            self._jobs.put(None)              # o navegador do Canva fecha
+            self._jobs = None
+        self.rodando = False
+        self._contar()
+        self.bt_ok.configure(state="normal", text="⚡  Robô faz de novo")
+        self.bt_manual.configure(state="normal")
+        self.lbl_rod.configure(text=msg)
+        self._botao_add()
+        if ok:
+            self.app.toast("Todas as variações com imagem. Toque em Salvar ficha para guardar.", VERDE)
+
     def canva_fim(self, msg):
+        if self._todas:
+            self.rodando = False
+            if msg:
+                self._todas_fim(msg)
+            else:
+                self.after(800, self._todas_proxima)
+            return
         self.rodando = False
         self._contar()
         boas = sum(1 for c in self.criadas if c["dado"])
@@ -6828,7 +6999,7 @@ class ImagensIA(Dialogo):
                                    if boas else "Nenhuma imagem saiu. Veja o motivo em cada uma.")
             if self.modo != "canva" and self.chave:
                 self.bt_ok.configure(text="✦  Criar de novo")
-            if self.modo == "canva":
+            if self.modo == "canva" and not self._todas:
                 self.bt_ok.configure(state="normal", text="⚡  Robô faz de novo")
                 self.bt_manual.configure(state="normal")
         else:

@@ -181,6 +181,10 @@ IMAGENS COM IA (no editor, seção Fotos ou no ✦ de cada variação)
   Na primeira vez, entre na sua conta do Canva nessa janela; depois ele lembra.
   Não mexa na janela do Canva enquanto ele trabalha. "■ Parar" interrompe.
   Se der erro, o robô salva canva-erro.png na pasta dele: mande para ajustar.
+- "⚡ Robô faz TODAS as variações": faz a mesma coisa em todas as variações,
+  uma atrás da outra. Cria as imagens, adiciona na variação, passa para a
+  próxima sem imagem e recomeça, até acabar. No fim, toque em Salvar ficha.
+  O mesmo botão vira "■ Parar todas as variações".
 - "Eu faço no Canva": o jeito antigo. Abre o Canva no seu navegador, copia o
   pedido (cole com Ctrl+V) e abre a pasta com as fotos para arrastar.
 - O pedido já diz o tamanho, o modelo e o kit da variação, e o que muda em
