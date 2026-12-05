@@ -117,6 +117,7 @@ class PostsIndex extends Component
             'processing' => (clone $base)->where('status', InstagramPost::POSTANDO)->where('kind', 'reel')->exists(),
             'lastResults' => (clone $base)->max('metrics_at'),
             'setting' => InstagramSetting::forUser(Auth::id()),
+            'artesNovas' => \App\Models\InstagramArte::ofUser(Auth::id())->where('status', \App\Models\InstagramArte::NOVA)->count(),
         ]);
     }
 }

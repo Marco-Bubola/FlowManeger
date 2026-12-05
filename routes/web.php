@@ -316,6 +316,7 @@ Route::middleware(['auth'])->group(function () {
     // --- Instagram: postar pelo app ---
     Route::get('/instagram', \App\Livewire\Instagram\PostsIndex::class)->name('instagram.index');
     Route::get('/instagram/novo', \App\Livewire\Instagram\PostComposer::class)->name('instagram.create');
+    Route::get('/instagram/artes', \App\Livewire\Instagram\ArtesIndex::class)->name('instagram.artes');
     Route::get('/instagram/{post}/editar', \App\Livewire\Instagram\PostComposer::class)->whereNumber('post')->name('instagram.edit');
     Route::get('/instagram/conectar', [\App\Http\Controllers\InstagramAuthController::class, 'redirect'])->name('instagram.connect');
     Route::get('/instagram/retorno', [\App\Http\Controllers\InstagramAuthController::class, 'callback'])->name('instagram.callback');
@@ -629,6 +630,11 @@ Route::prefix('robo-api')->name('robo-api.')->withoutMiddleware(['web'])->middle
         Route::get('/escolhas', 'escolhas')->name('escolhas');
         Route::post('/escolhas/item', 'salvarEscolha')->name('escolhas.salvar');
         Route::post('/escolhas/excluir', 'excluirEscolha')->name('escolhas.excluir');
+    });
+Route::prefix('robo-api')->name('robo-api.')->withoutMiddleware(['web'])->middleware(['robo.token', 'throttle:600,1'])
+    ->controller(\App\Http\Controllers\Robo\ArtesController::class)->group(function () {
+        Route::get('/artes', 'index')->name('artes');
+        Route::post('/artes', 'store')->name('artes.salvar');
     });
 
 // Aviso do Mercado Pago sobre pagamentos do portal (público; o pagamento é conferido na API)

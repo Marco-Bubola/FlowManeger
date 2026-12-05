@@ -37,6 +37,9 @@
                     <i class="bi bi-arrow-repeat text-pink-500" wire:loading.class="animate-spin" wire:target="refreshResults"></i><span class="hidden sm:inline">Atualizar resultados</span>
                 </button>
             @endif
+            <a href="{{ route('instagram.artes') }}" wire:navigate class="{{ $phBtn }} relative" title="Artes do robô" data-testid="ig-artes-link"><i class="bi bi-images text-pink-500"></i><span class="hidden sm:inline">Artes</span>
+                @if($artesNovas)<span class="absolute -top-1.5 -right-1.5 min-w-[1.2rem] h-[1.2rem] px-1 rounded-full bg-sky-500 text-white text-[10px] font-bold grid place-items-center">{{ $artesNovas }}</span>@endif
+            </a>
             <a href="{{ route('settings.instagram') }}" wire:navigate class="{{ $phBtn }}" title="Configurar"><i class="bi bi-gear text-slate-500"></i><span class="hidden sm:inline">Configurar</span></a>
             <a href="{{ route('instagram.create') }}" wire:navigate data-testid="ig-new"
                class="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold text-white bg-gradient-to-r from-orange-500 via-pink-600 to-purple-600 shadow-md shadow-pink-500/25 transition whitespace-nowrap"><i class="bi bi-plus-lg"></i><span class="hidden sm:inline">Novo post</span></a>

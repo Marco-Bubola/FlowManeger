@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Instagram;
 
+use App\Models\InstagramArte;
 use App\Models\InstagramPost;
 use App\Models\InstagramSetting;
 use App\Models\Product;
@@ -32,6 +33,13 @@ class PostComposer extends Component
 
     #[Url(as: 'promocao', except: null)]
     public ?int $promotionId = null;
+
+    /** Artes prontas (Instagram › Artes) escolhidas para este post: ids separados por vírgula. */
+    #[Url(as: 'artes', except: '')]
+    public string $arteIds = '';
+
+    #[Url(as: 'tipo', except: '')]
+    public string $tipo = '';
 
     public ?int $postId = null;
 
@@ -102,6 +110,40 @@ class PostComposer extends Component
         }
         $this->picked = array_slice($this->productPhotos(), 0, 1);
         $this->caption = $this->suggestedCaption();
+        $this->loadArtes();
+    }
+
+    /** Veio de Instagram › Artes: as artes já estão no tamanho certo (4:5 ou story). */
+    private function loadArtes(): void
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', explode(',', $this->arteIds)))));
+        if (! $ids) {
+            return;
+        }
+        $artes = InstagramArte::ofUser(Auth::id())->whereIn('id', array_slice($ids, 0, self::MAX_PHOTOS))
+            ->whereIn('status', [InstagramArte::APROVADA, InstagramArte::POSTADA])->get()
+            ->sortBy(fn ($a) => array_search($a->id, $ids, true))->values();
+        if ($artes->isEmpty()) {
+            return;
+        }
+        $urls = $artes->map->url()->all();
+        $this->extra = array_values(array_unique(array_merge($urls, $this->extra)));
+        $this->picked = $urls;
+        $story = $this->tipo === 'story' || $artes->every(fn ($a) => $a->isStory());
+        $this->kind = $story ? 'story' : 'feed';
+        $this->format = 'retrato';
+        $this->fit = 'preencher';
+    }
+
+    /** As artes usadas saem da fila "prontas para postar". */
+    private function markArtesUsed(array $picked): void
+    {
+        if ($this->arteIds === '') {
+            return;
+        }
+        InstagramArte::ofUser(Auth::id())->where('status', InstagramArte::APROVADA)
+            ->get()->filter(fn ($a) => in_array($a->url(), $picked, true))
+            ->each(fn ($a) => $a->update(['status' => InstagramArte::POSTADA, 'postada_em' => now()]));
     }
 
     // ─── Dados ────────────────────────────────────────────────────
@@ -414,6 +456,7 @@ class PostComposer extends Component
         }
 
         $groups = $this->kind === 'story' ? array_map(fn ($p) => [$p], $paths) : [$paths];
+        $this->markArtesUsed($picked);
 
         return array_map(fn ($imgs) => InstagramPost::create($base + ['images' => $imgs]), $groups);
     }
