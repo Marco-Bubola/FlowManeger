@@ -53,6 +53,33 @@ class InstagramImages
         return $path;
     }
 
+    /**
+     * Recorta a imagem para ocupar W x H inteiro (corta as sobras do meio para fora) e devolve JPEG.
+     * Usado nas artes do robô: o Canva nem sempre entrega no tamanho pedido.
+     */
+    public static function coverJpeg(string $data, int $W, int $H, int $quality = 90): ?string
+    {
+        $img = function_exists('imagecreatefromstring') ? @imagecreatefromstring($data) : false;
+        if (! $img) {
+            return null;
+        }
+        $w = imagesx($img);
+        $h = imagesy($img);
+        $canvas = imagecreatetruecolor($W, $H);
+        imagefill($canvas, 0, 0, imagecolorallocate($canvas, 255, 255, 255));
+        $scale = max($W / $w, $H / $h);
+        $sw = (int) round($W / $scale);
+        $sh = (int) round($H / $scale);
+        imagecopyresampled($canvas, $img, 0, 0, (int) (($w - $sw) / 2), (int) (($h - $sh) / 2), $W, $H, $sw, $sh);
+        ob_start();
+        imagejpeg($canvas, null, $quality);
+        $out = ob_get_clean();
+        imagedestroy($img);
+        imagedestroy($canvas);
+
+        return $out ?: null;
+    }
+
     private static function read(string $source): ?string
     {
         if (is_file($source)) {
