@@ -137,8 +137,9 @@
                             <b class="iga-prod-name">{{ $p->name }}</b>
                             <small class="iga-prod-meta">
                                 @if($p->product_code)<span>{{ $p->product_code }}</span>@endif
-                                <span>{{ $lista->where('formato', 'post')->count() }} posts</span>
-                                <span>{{ $lista->where('formato', 'story')->count() }} stories</span>
+                                @php $np = $lista->where('formato', 'post')->count(); $ns = $lista->where('formato', 'story')->count(); @endphp
+                                <span>{{ $np }} {{ $np === 1 ? 'post' : 'posts' }}</span>
+                                <span>{{ $ns }} {{ $ns === 1 ? 'story' : 'stories' }}</span>
                             </small>
                         </div>
                         <div class="iga-prod-actions">
@@ -148,7 +149,7 @@
                             @if($prontasPost->count() > 1)
                                 <a href="{{ route('instagram.create', ['produto' => $p->id, 'artes' => $prontasPost->pluck('id')->implode(','), 'tipo' => 'feed']) }}" wire:navigate class="iga-btn is-main"><i class="bi bi-collection"></i>Postar carrossel</a>
                             @endif
-                            <button type="button" class="iga-btn" x-on:click="copiar(@js($legendas[$p->id] ?? $p->name))" title="Copiar legenda"><i class="bi bi-clipboard"></i><span class="hidden sm:inline">Legenda</span></button>
+                            <button type="button" class="iga-btn" x-on:click="copiar(@js($legendas[$p->id] ?? $p->name))" title="Copiar legenda"><i class="bi bi-clipboard"></i><span>Legenda</span></button>
                         </div>
                     </header>
                     <div class="iga-strip">
@@ -257,7 +258,7 @@
         .iga-dot { position: absolute; top: .35rem; right: .35rem; width: 1.5rem; height: 1.5rem; display: grid; place-items: center; border-radius: 999px; background: #0ea5e9; color: #fff; font-size: .72rem; box-shadow: 0 2px 6px rgb(0 0 0 / .25); }
         .iga-dot.is-done { background: #db2777; }
         .iga-viewer { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; background: rgba(2, 6, 23, .86); backdrop-filter: blur(6px); padding: max(.75rem, env(safe-area-inset-top)) .75rem max(.75rem, env(safe-area-inset-bottom)); }
-        .iga-v-box { width: min(100%, 34rem); max-height: 100%; display: flex; flex-direction: column; gap: .6rem; }
+        .iga-v-box { width: min(100%, 34rem); max-height: 100%; overflow-y: auto; display: flex; flex-direction: column; gap: .6rem; }
         .iga-v-top { display: flex; align-items: center; gap: .6rem; color: #fff; }
         .iga-v-top > div { flex: 1; } .iga-v-top b { font-size: .95rem; } .iga-v-top small { font-size: .74rem; color: #cbd5e1; }
         .iga-v-count { font-size: .74rem; color: #cbd5e1; white-space: nowrap; }
@@ -269,6 +270,6 @@
         @media (min-width: 1024px) { .iga-v-nav.is-prev { left: -3.4rem; } .iga-v-nav.is-next { right: -3.4rem; } }
         .iga-v-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: .4rem; }
         .iga-v-actions .iga-btn { padding: .6rem .9rem; font-size: .82rem; }
-        @media (max-width: 639px) { .iga-v-actions .iga-btn { flex: 1 1 calc(50% - .4rem); justify-content: center; } }
+        @media (max-width: 639px) { .iga-v-actions .iga-btn { flex: 1 1 calc(50% - .4rem); justify-content: center; padding: .55rem .7rem; } .iga-v-stage img { max-height: calc(100dvh - 17rem); } }
     </style>
 </div>
