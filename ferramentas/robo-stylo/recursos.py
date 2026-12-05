@@ -1924,3 +1924,183 @@ def instalar_atualizacao(cfg, nova, avisar=lambda t: None):
         shutil.copy2(tmp / a, motor.BASE / a)
     shutil.rmtree(tmp, ignore_errors=True)
     return "requirements.txt" in arquivos and (motor.BASE / "requirements.txt").read_bytes() != req_antes
+
+
+# ------------------------------------------------------------ Instagram: artes de post (4:5) e story (9:16)
+# O Canva faz só a IMAGEM, sem nenhuma letra. Nome, preço, cores e logo o FlowManeger coloca por cima na hora de baixar,
+# assim o preço sai sempre certo e não aparece letra torta de IA.
+
+ESTILOS_INSTAGRAM = [
+    ("auto", "Automático (pelo tipo de peça)", ""),
+    ("varanda", "Varanda / jardim",
+     "numa varanda ou jardim de inverno claro e aconchegante, com algumas plantas em vasos, piso de madeira ou cerâmica clara "
+     "e luz natural suave da manhã"),
+    ("sala", "Sala clean",
+     "numa sala de estar moderna e clean, paredes claras, tapete neutro, uma planta discreta e luz natural suave entrando "
+     "pela janela"),
+    ("cozinha", "Cozinha / área gourmet",
+     "numa cozinha ou área gourmet moderna, bancada de madeira ou pedra clara, poucos utensílios discretos e luz natural"),
+    ("estudio", "Fundo liso de estúdio",
+     "em estúdio fotográfico, com fundo liso e chão infinito em tom areia bem claro, luz suave e sombra leve embaixo da peça"),
+]
+
+PECAS_INSTAGRAM = {
+    # chave: (formato, papel no site, rótulo)
+    "capa": ("post", "capa", "Post capa"),
+    "variacao": ("post", "variacao", "Post da opção"),
+    "medidas": ("post", "medidas", "Post medidas"),
+    "detalhe": ("post", "detalhe", "Post detalhe"),
+    "novidade": ("story", "novidade", "Story novidade"),
+    "preco": ("story", "preco", "Story preço"),
+}
+
+PACOTES_INSTAGRAM = {
+    "leve": ("Leve", "Post capa + 1 story", ["capa", "novidade"], [], 0),
+    "padrao": ("Padrão", "Capa, medidas, detalhe, 2 stories e 1 post por cor/tamanho", ["capa", "medidas", "detalhe", "novidade", "preco"], ["variacao"], 6),
+    "maior": ("Maior", "O padrão + 1 story por cor/tamanho", ["capa", "medidas", "detalhe", "novidade", "preco"], ["variacao", "novidade"], 8),
+}
+
+
+def estilo_instagram_sugerido(d):
+    t = " ".join(str(d.get(k) or "") for k in ("nome", "categoria", "uso")).lower()
+    if re.search(r"vaso|planta|jardim|suporte de vaso|floreira|cachep", t):
+        return "varanda"
+    if re.search(r"banqueta|mesa|bar|cozinha|gourmet|adega|tábua|tabua|bancada|tempero", t):
+        return "cozinha"
+    return "sala"
+
+
+def _linhas_produto(d, v):
+    medidas = medidas_texto(v)
+    kit = kit_da_variacao(v)
+    linhas = [f"- Produto: {d.get('nome') or 'produto'}"]
+    if v.get("valor"):
+        linhas.append(f"- Opção (cor/tamanho) desta imagem: {v.get('valor')}")
+    if medidas:
+        linhas.append(f"- Medidas reais de UMA peça: {medidas}")
+    for k, rot in (("material", "Material"), ("acabamento", "Acabamento"), ("uso", "Para que serve")):
+        if d.get(k):
+            linhas.append(f"- {rot}: {d.get(k)}")
+    if kit > 1:
+        linhas.append(f"- Quantidade: kit com {kit} unidades (mostre as {kit} juntas)")
+    return linhas
+
+
+def prompt_instagram(d, peca, estilo, variacao=None, ref=None, extra=""):
+    """Pedido para o Canva IA de uma arte do Instagram (sem texto: o app escreve por cima)."""
+    v = variacao or next((x for x in d.get("variacoes") or [] if isinstance(x, dict)), {}) or {}
+    formato = PECAS_INSTAGRAM[peca][0]
+    if estilo in (None, "", "auto"):
+        estilo = estilo_instagram_sugerido(d)
+    ambiente = dict((k, t) for k, _, t in ESTILOS_INSTAGRAM).get(estilo) or ESTILOS_INSTAGRAM[2][2]
+    tam = "VERTICAL 4:5 (1080 x 1350 px, mais alta que larga)" if formato == "post" else \
+        "VERTICAL 9:16 de story (1080 x 1920 px, tela inteira do celular)"
+    tipo = {
+        "capa": f"Foto de estilo de vida para a capa do post: o produto {ambiente}. O produto aparece INTEIRO, centralizado, "
+                "ocupando mais ou menos 60% da altura, e é claramente o destaque. Deixe uma faixa limpa, sem objetos, "
+                "no TOPO da imagem (uns 18% da altura) para o título que será colocado depois.",
+        "variacao": f"Foto de estilo de vida do produto nesta opção de cor/tamanho, {ambiente}. O produto aparece INTEIRO, "
+                    "centralizado e é o destaque. Deixe uma faixa limpa, sem objetos, no TOPO da imagem (uns 18% da altura).",
+        "medidas": "Foto do produto inteiro, de frente (ou levemente de lado), sobre fundo liso claro em tom areia, sem cenário. "
+                   "O produto fica centralizado e MENOR (uns 55% da altura), com bastante espaço vazio em volta, porque setas "
+                   "de medida serão desenhadas depois por cima.",
+        "detalhe": "Foto em close (macro) de um detalhe do acabamento: veios da madeira, solda e pintura do ferro, bordas, "
+                   f"encaixes. Fundo desfocado {ambiente}. Mostra a qualidade do feito à mão.",
+        "novidade": f"Foto de estilo de vida para story: o produto {ambiente}. O produto aparece INTEIRO no meio da tela. "
+                    "Deixe o TOPO (uns 20% da altura) e a PARTE DE BAIXO (uns 25% da altura) limpos, sem objetos importantes, "
+                    "porque ali entram texto e adesivo de link.",
+        "preco": "Foto para story de oferta: o produto INTEIRO na metade de cima da tela, sobre fundo liso claro com um degradê "
+                 "suave (tom areia para branco) e sombra leve. A METADE DE BAIXO fica livre e lisa, sem nada, para o preço "
+                 "que será escrito depois.",
+    }[peca]
+
+    muda = []
+    ref = ref if isinstance(ref, dict) else None
+    if ref is not None and (ref.get("valor") or "") != (v.get("valor") or ""):
+        muda.append(f"As fotos enviadas mostram a opção “{ref.get('valor') or 'original'}”. Esta imagem é da opção “{v.get('valor')}”: "
+                    "mude só a cor/tamanho, mantendo o mesmo formato e os mesmos detalhes.")
+    if v.get("canva_extra"):
+        muda.append(str(v.get("canva_extra")).strip())
+    if extra and extra.strip():
+        muda.append(extra.strip())
+
+    partes = [
+        "Crie UMA imagem para o Instagram da Móveis Stylo, que faz peças de madeira e ferro à mão. "
+        "As fotos que enviei são a referência exata do produto.",
+        f"FORMATO\nImagem {tam}, alta resolução.",
+        "TIPO DE IMAGEM\n" + tipo,
+        "PRODUTO\n" + "\n".join(_linhas_produto(d, v)),
+    ]
+    if muda:
+        partes.append("O QUE MUDA EM RELAÇÃO ÀS FOTOS\n" + "\n".join(f"- {m}" for m in muda))
+    partes.append(
+        "REGRAS\n"
+        "- Copie fielmente o produto das fotos: mesmo formato, cor, madeira, ferro, espessura, bordas e acabamento.\n"
+        "- Não invente peças, pés, gavetas, rodinhas ou enfeites que o produto não tem.\n"
+        "- Escala real e coerente com as medidas.\n"
+        "- Aparência de foto profissional, realista, nítida e bem iluminada (não desenho, não 3D).\n"
+        "- NENHUM texto, letra, número, preço, logo, selo, marca d'água ou moldura na imagem.")
+    return "\n\n".join(partes)
+
+
+def fotos_da_variacao(ficha, v, maximo=3):
+    nomes = v.get("fotos") if isinstance(v.get("fotos"), list) else []
+    fs = [ficha.pasta / str(n) for n in nomes if str(n) and (ficha.pasta / str(n)).is_file()]
+    if not fs:
+        fs = [Path(f) for f in ficha.todas_fotos if Path(f).is_file()]
+    return fs[:maximo]
+
+
+def plano_instagram(ficha, pacote="padrao", estilo="auto", extra=""):
+    """O que pedir ao Canva para um produto, em grupos (cada grupo = um jogo de fotos numa conversa do Canva).
+
+    [{"rotulo", "fotos", "pedidos": [(chave, rótulo, texto)], "meta": {chave: {codigo, formato, papel, peca, valor}}}]"""
+    _, _, principais, por_opcao, max_opcoes = PACOTES_INSTAGRAM.get(pacote) or PACOTES_INSTAGRAM["padrao"]
+    d = ficha.dados
+    pares = [(v, c) for v, c in motor.codigos_no_site(ficha) if c]
+    if not pares:
+        return []
+    estilo = estilo if estilo and estilo != "auto" else estilo_instagram_sugerido(d)
+    grupos = []
+
+    def grupo(v, cod, pecas, ref, opcao=False):
+        fotos = fotos_da_variacao(ficha, ref or v)
+        if not fotos:
+            return
+        pedidos, meta = [], {}
+        nome_op = str(v.get("valor") or "").strip()
+        for peca in pecas:
+            formato, papel, rot = PECAS_INSTAGRAM[peca]
+            chave = f"{cod}|{peca}"
+            rotulo = rot + (f" · {nome_op}" if nome_op and opcao else "")
+            pedidos.append((chave, rotulo, prompt_instagram(d, peca, estilo, v, ref=ref if ref is not v else None, extra=extra)))
+            meta[chave] = {"codigo": cod, "formato": formato, "papel": papel, "peca": peca, "valor": nome_op, "estilo": estilo}
+        grupos.append({"rotulo": nome_op or d.get("nome") or cod, "fotos": fotos, "pedidos": pedidos, "meta": meta})
+
+    v0, c0 = pares[0]
+    grupo(v0, c0, principais, v0)
+    vistos = {str(v0.get("valor") or "").strip().lower()}
+    for v, cod in pares[1:]:
+        if len(grupos) - 1 >= max_opcoes or not por_opcao:
+            break
+        chave_val = str(v.get("valor") or "").strip().lower()
+        if chave_val in vistos:
+            continue
+        vistos.add(chave_val)
+        tem_fotos = bool([n for n in (v.get("fotos") or []) if (ficha.pasta / str(n)).is_file()])
+        grupo(v, cod, por_opcao, v if tem_fotos else v0, opcao=True)
+    return grupos
+
+
+def recortar_instagram(dado, formato):
+    """Bytes da imagem do Canva → JPEG no tamanho exato (corta as sobras do meio para fora)."""
+    W, H = (1080, 1350) if formato == "post" else (1080, 1920)
+    if Image is None:
+        return dado
+    import io
+    with Image.open(io.BytesIO(dado)) as im:
+        im = ImageOps.exif_transpose(im).convert("RGB")
+        im = ImageOps.fit(im, (W, H), method=Image.LANCZOS, centering=(0.5, 0.5))
+        buf = io.BytesIO()
+        im.save(buf, "JPEG", quality=92)
+        return buf.getvalue()

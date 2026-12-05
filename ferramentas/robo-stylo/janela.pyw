@@ -440,6 +440,7 @@ class App(ctk.CTk):
         self.paginas["config"] = PaginaConfig(self.area, self)
         self.paginas["concorrentes"] = PaginaConcorrentes(self.area, self)
         self.paginas["materiais"] = PaginaMateriais(self.area, self)
+        self.paginas["instagram"] = PaginaInstagram(self.area, self)
         self.recarregar()
         if motor.ler_conta():
             self.bt_nuvem.configure(text="☁  FlowManeger conectado")
@@ -475,7 +476,7 @@ class App(ctk.CTk):
         menu = ctk.CTkFrame(lat, fg_color="transparent")
         menu.grid(row=1, column=0, sticky="new")
         menu.grid_columnconfigure(0, weight=1)
-        grupos = [("PRODUTOS", [("inicio", "⌂", "Início"), ("fichas", "☰", "Fichas"), ("feitas", "✓", "Cadastradas")]),
+        grupos = [("PRODUTOS", [("inicio", "⌂", "Início"), ("fichas", "☰", "Fichas"), ("feitas", "✓", "Cadastradas"), ("instagram", "◫", "Instagram")]),
                   ("MERCADO LIVRE", [("ml", "⌕", "Buscar no ML"), ("concorrentes", "◎", "Concorrentes")]),
                   ("AJUSTES", [("materiais", "▦", "Materiais e custos"), ("cores", "🎨", "Minhas cores"), ("config", "⚙", "Configurações")])]
         r = 0
@@ -1451,6 +1452,8 @@ class App(ctk.CTk):
                     dlg.recebeu(*t[1:])
             except Exception:
                 pass
+        elif ev == "insta":
+            self.paginas["instagram"].evento(*t)
         elif ev in ("canva_aviso", "canva_fim"):
             dlg = t[0]
             try:
@@ -2437,6 +2440,434 @@ class PaginaFeitas(ctk.CTkFrame):
             self.vazio.grid_remove()
         else:
             self.vazio.grid(row=0, column=0, pady=50)
+
+
+# ------------------------------------------------------------------ página Instagram (artes para post e story)
+
+class PaginaInstagram(ctk.CTkFrame):
+    """Cria no Canva as artes de post (4:5) e story (9:16) dos produtos já cadastrados e manda para o site.
+    No site elas chegam em Instagram › Artes como "novas" para o Marco aprovar."""
+
+    MAX_LOTE = 10
+
+    def __init__(self, master, app):
+        super().__init__(master, fg_color="transparent")
+        self.app = app
+        self.itens = []
+        self.no_site = {}
+        self.rodando = False
+        self._parar = False
+        self._fechar = None
+        self._miniaturas = []
+        self.grid_columnconfigure(0, weight=1)
+        self.grid_rowconfigure(3, weight=1)
+        r = self.app.cfg["robo"]
+
+        cab = Cabecalho(self, "Instagram", "O robô cria no Canva as artes de post e story de cada produto cadastrado e manda para o site.")
+        cab.grid(row=0, column=0, sticky="ew", padx=24, pady=(20, 10))
+        self.lbl = cab.sub
+        Botao(cab.acoes, "⟳  Ver no site", "fantasma", width=120, command=self.ver_no_site).pack(side="left", padx=3)
+        Botao(cab.acoes, "↗  Abrir Artes no site", "suave", width=170, command=self.abrir_site).pack(side="left", padx=3)
+        Botao(cab.acoes, "Pasta", "fantasma", width=70, command=lambda: abrir_no_sistema(self.pasta_artes())).pack(side="left", padx=3)
+
+        # opções
+        op = ctk.CTkFrame(self, fg_color=PAINEL, corner_radius=18, border_width=1, border_color=BORDA)
+        op.grid(row=1, column=0, sticky="ew", padx=24, pady=(0, 10))
+        for c in range(3):
+            op.grid_columnconfigure(c, weight=1)
+        ctk.CTkLabel(op, text="Pacote por produto", font=F(12, "bold"), text_color=MUDO, anchor="w").grid(row=0, column=0, sticky="w", padx=16, pady=(12, 2))
+        nomes = {k: v[0] for k, v in recursos.PACOTES_INSTAGRAM.items()}
+        self._pacote_por_nome = {v: k for k, v in nomes.items()}
+        self.pacote = ctk.CTkSegmentedButton(op, values=list(nomes.values()), selected_color=ROXO, selected_hover_color=ROXO_H,
+                                             font=F(13, "bold"), command=lambda _=None: self._mudou())
+        self.pacote.set(nomes.get(r.get("insta_pacote") or "padrao", "Padrão"))
+        self.pacote.grid(row=1, column=0, sticky="ew", padx=16)
+        self.lbl_pacote = ctk.CTkLabel(op, text="", font=F(12), text_color=MUDO, anchor="w", justify="left", wraplength=360)
+        self.lbl_pacote.grid(row=2, column=0, sticky="w", padx=16, pady=(4, 12))
+
+        ctk.CTkLabel(op, text="Ambiente das fotos", font=F(12, "bold"), text_color=MUDO, anchor="w").grid(row=0, column=1, sticky="w", padx=8, pady=(12, 2))
+        self._estilo_por_nome = {rot: k for k, rot, _ in recursos.ESTILOS_INSTAGRAM}
+        self.estilo = ctk.CTkOptionMenu(op, values=[rot for _, rot, _ in recursos.ESTILOS_INSTAGRAM], fg_color=SUAVE, text_color=TEXTO,
+                                        button_color=ROXO, button_hover_color=ROXO_H, font=F(13), command=lambda _=None: self._mudou())
+        atual = next((rot for k, rot, _ in recursos.ESTILOS_INSTAGRAM if k == (r.get("insta_estilo") or "auto")), recursos.ESTILOS_INSTAGRAM[0][1])
+        self.estilo.set(atual)
+        self.estilo.grid(row=1, column=1, sticky="ew", padx=8)
+        self.extra = Entrada(op, placeholder_text="Pedido extra para o Canva (opcional)", height=32)
+        self.extra.grid(row=2, column=1, sticky="ew", padx=8, pady=(6, 12))
+
+        ctk.CTkLabel(op, text="Depois de criar", font=F(12, "bold"), text_color=MUDO, anchor="w").grid(row=0, column=2, sticky="w", padx=16, pady=(12, 2))
+        self.sozinho = ctk.CTkSwitch(op, text="Mandar para o site sozinho", progress_color=ROXO, font=F(13), text_color=TEXTO,
+                                     command=self._mudou)
+        if str(r.get("insta_enviar", "1")) != "0":
+            self.sozinho.select()
+        self.sozinho.grid(row=1, column=2, sticky="w", padx=16)
+        ctk.CTkLabel(op, text="No site elas chegam como “novas” para você aprovar.", font=F(12), text_color=MUDO, anchor="w",
+                     wraplength=300, justify="left").grid(row=2, column=2, sticky="w", padx=16, pady=(4, 12))
+
+        # busca e botões
+        bar = ctk.CTkFrame(self, fg_color="transparent")
+        bar.grid(row=2, column=0, sticky="ew", padx=24, pady=(0, 10))
+        bar.grid_columnconfigure(0, weight=1)
+        self.busca = Entrada(bar, placeholder_text="⌕   Buscar produto ou código", height=38, ao_mudar=self.filtrar)
+        self.busca.grid(row=0, column=0, sticky="ew", padx=(0, 8))
+        Botao(bar, "Marcar sem arte", "fantasma", width=130, command=self.marcar_sem_arte).grid(row=0, column=1, padx=3)
+        Botao(bar, "Desmarcar", "fantasma", width=96, command=lambda: self._marcar_todas(False)).grid(row=0, column=2, padx=3)
+        self.bt = Botao(bar, "⚡  Criar artes no Canva", "primario", width=220, height=38, command=self.criar)
+        self.bt.grid(row=0, column=3, padx=(8, 0))
+
+        self.lista = ctk.CTkScrollableFrame(self, fg_color=PAINEL, corner_radius=18, border_width=1, border_color=BORDA)
+        self.lista.grid(row=3, column=0, sticky="nsew", padx=24, pady=(0, 10))
+        self.lista.grid_columnconfigure(0, weight=1)
+        self.vazio = ctk.CTkLabel(self.lista, text="Nenhum produto cadastrado ainda. As artes são feitas dos produtos que já estão no site.",
+                                  text_color=MUDO, font=F(13))
+
+        # andamento
+        self.andamento = ctk.CTkFrame(self, fg_color=CARD, corner_radius=16, border_width=1, border_color=BORDA)
+        self.andamento.grid(row=4, column=0, sticky="ew", padx=24, pady=(0, 16))
+        self.andamento.grid_columnconfigure(0, weight=1)
+        self.lbl_rod = ctk.CTkLabel(self.andamento, text="Marque os produtos (até 10 por vez) e clique em Criar artes no Canva.",
+                                    font=F(13), text_color=TEXTO, anchor="w", justify="left", wraplength=900)
+        self.lbl_rod.grid(row=0, column=0, sticky="ew", padx=16, pady=(10, 6))
+        self.tira = ctk.CTkFrame(self.andamento, fg_color="transparent", height=10)
+        self.tira.grid(row=1, column=0, sticky="ew", padx=12, pady=(0, 10))
+        self._mudou(salvar=False)
+
+    # ---- ajustes
+    def _pacote(self):
+        return self._pacote_por_nome.get(self.pacote.get(), "padrao")
+
+    def _estilo(self):
+        return self._estilo_por_nome.get(self.estilo.get(), "auto")
+
+    def _mudou(self, salvar=True):
+        p = recursos.PACOTES_INSTAGRAM[self._pacote()]
+        self.lbl_pacote.configure(text=p[1])
+        if salvar:
+            r = self.app.cfg["robo"]
+            r["insta_pacote"] = self._pacote()
+            r["insta_estilo"] = self._estilo()
+            r["insta_enviar"] = "1" if self.sozinho.get() else "0"
+            try:
+                motor.salvar_config(self.app.cfg)
+            except Exception:
+                pass
+        self._contar()
+
+    def pasta_artes(self):
+        p = self.app.pasta() / "instagram"
+        p.mkdir(parents=True, exist_ok=True)
+        return p
+
+    def abrir_site(self):
+        site = (self.app.cfg["robo"].get("site") or "https://flowmaneger.com").rstrip("/")
+        webbrowser.open(site + "/instagram/artes")
+
+    # ---- lista
+    def ao_mostrar(self):
+        if not self.rodando:
+            self.carregar()
+
+    def carregar(self):
+        for w in self.itens:
+            w.destroy()
+        self.itens = []
+        fichas = [f for f in motor.listar_fichas(self.app.pasta(), incluir_feitas=True) if f.status == "feita"]
+        fichas.sort(key=lambda f: f.nome.lower())
+        for f in fichas:
+            self.itens.append(self._linha(f))
+        self.filtrar()
+        self._contar()
+        self.ver_no_site(quieto=True)
+
+    def _codigos(self, f):
+        try:
+            return [c for _, c in motor.codigos_no_site(f) if c]
+        except Exception:
+            return []
+
+    def _linha(self, f):
+        l = ctk.CTkFrame(self.lista, fg_color=CARD, corner_radius=14, border_width=1, border_color=BORDA)
+        l.ficha = f
+        l.codigos = self._codigos(f)
+        l.grid_columnconfigure(2, weight=1)
+        l.var = ctk.BooleanVar(value=False)
+        ctk.CTkCheckBox(l, text="", width=24, variable=l.var, fg_color=ROXO, hover_color=ROXO_H,
+                        command=self._contar).grid(row=0, column=0, rowspan=2, padx=(12, 0))
+        img = miniatura(foto_capa(f), 44)
+        self.app._refs.append(img)
+        ctk.CTkLabel(l, text="" if img else "—", image=img, width=44, height=44, fg_color="transparent" if img else SUAVE,
+                     corner_radius=12).grid(row=0, column=1, rowspan=2, padx=10, pady=8)
+        ctk.CTkLabel(l, text=f.nome, font=F(14, "bold"), anchor="w", text_color=TEXTO).grid(row=0, column=2, sticky="ew", pady=(8, 0))
+        n_op = len({str(v.get("valor") or "").strip().lower() for v in f.ativas}) or 1
+        cods = ", ".join(l.codigos[:4]) + (" …" if len(l.codigos) > 4 else "")
+        ctk.CTkLabel(l, text="  ·  ".join(x for x in [cods, f"{n_op} opção(ões)"] if x), font=F(12), text_color=MUDO,
+                     anchor="w").grid(row=1, column=2, sticky="ew", pady=(0, 8))
+        l.chip = Chip(l, "…", SUAVE)
+        l.chip.grid(row=0, column=3, rowspan=2, padx=8)
+        Botao(l, "Pasta", "fantasma", width=60, height=30, font=F(12),
+              command=lambda: abrir_no_sistema(self.pasta_artes() / f.pasta.name if (self.pasta_artes() / f.pasta.name).exists()
+                                               else self.pasta_artes())).grid(row=0, column=4, rowspan=2, padx=(0, 12))
+        l.bind("<Button-1>", lambda e: (l.var.set(not l.var.get()), self._contar()))
+        return l
+
+    def _info_site(self, l):
+        for c in l.codigos:
+            i = self.no_site.get(c.lower())
+            if i:
+                return i
+        return None
+
+    def _pintar(self):
+        for l in self.itens:
+            i = self._info_site(l)
+            if i is None:
+                l.chip.mudar("sem arte" if self.no_site else "—", SUAVE)
+                l.chip.configure(text_color=MUDO)
+            elif i.get("total"):
+                txt = f"{i['total']} arte(s)" + (f" · {i['novas']} nova(s)" if i.get("novas") else "")
+                l.chip.mudar(txt, VERDE)
+                l.chip.configure(text_color="white")
+            else:
+                l.chip.mudar("sem arte", SUAVE)
+                l.chip.configure(text_color=MUDO)
+
+    def ver_no_site(self, quieto=False):
+        if not motor.ler_conta():
+            if not quieto:
+                messagebox.showinfo("Instagram", "Conecte o robô ao FlowManeger em Configurações para ver e mandar as artes.")
+            return
+        codigos = [c for l in self.itens for c in l.codigos]
+        nv = self.app.nuvem()
+        fila = self.app.fila
+
+        def rodar():
+            try:
+                fila.put(("insta", None, ("site", nv.artes(codigos), None)))
+            except Exception as e:
+                fila.put(("insta", None, ("site", None, None if quieto else str(e))))
+        threading.Thread(target=rodar, daemon=True).start()
+
+    def filtrar(self):
+        termo = self.busca.get().strip().lower()
+        r = 0
+        for l in self.itens:
+            alvo = (l.ficha.nome + " " + " ".join(l.codigos)).lower()
+            if all(p in alvo for p in termo.split()):
+                l.grid(row=r, column=0, sticky="ew", padx=6, pady=4)
+                r += 1
+            else:
+                l.grid_remove()
+        if r:
+            self.vazio.grid_remove()
+        else:
+            self.vazio.grid(row=0, column=0, pady=50)
+
+    def _marcar_todas(self, v):
+        for l in self.itens:
+            l.var.set(v)
+        self._contar()
+
+    def marcar_sem_arte(self):
+        n = 0
+        for l in self.itens:
+            i = self._info_site(l)
+            sem = not (i and i.get("total"))
+            l.var.set(sem and n < self.MAX_LOTE)
+            n += 1 if sem and n < self.MAX_LOTE else 0
+        self._contar()
+        if not n:
+            self.app.toast("Todos os produtos já têm arte no site.", VERDE)
+
+    def _marcadas(self):
+        return [l.ficha for l in self.itens if l.var.get()]
+
+    def _contar(self):
+        if not hasattr(self, "bt"):
+            return
+        fichas = self._marcadas()
+        n = len(fichas)
+        if self.rodando:
+            return
+        if not n:
+            self.bt.configure(text="⚡  Criar artes no Canva", state="disabled")
+            self.lbl.configure(text=f"{len(self.itens)} produto(s) cadastrado(s). Marque até {self.MAX_LOTE} por vez.")
+            return
+        imgs = sum(len(g["pedidos"]) for f in fichas[:self.MAX_LOTE]
+                   for g in recursos.plano_instagram(f, self._pacote(), self._estilo()))
+        self.bt.configure(text=f"⚡  Criar artes no Canva ({min(n, self.MAX_LOTE)})", state="normal")
+        aviso = f" Só os {self.MAX_LOTE} primeiros vão neste lote." if n > self.MAX_LOTE else ""
+        self.lbl.configure(text=f"{n} produto(s) marcado(s): {imgs} arte(s) para o Canva criar.{aviso}")
+
+    # ---- rodar no Canva
+    def criar(self):
+        if self.rodando:
+            self._parar = True
+            self.bt.configure(text="Parando…", state="disabled")
+            return
+        fichas = self._marcadas()[:self.MAX_LOTE]
+        planos = [(f, recursos.plano_instagram(f, self._pacote(), self._estilo(), self.extra.get().strip())) for f in fichas]
+        sem_foto = [f.nome for f, g in planos if not g]
+        planos = [(f, g) for f, g in planos if g]
+        if sem_foto:
+            self.app.escrever("Instagram: sem foto ou código, pulei: " + ", ".join(sem_foto))
+        if not planos:
+            messagebox.showinfo("Instagram", "Os produtos marcados não têm foto na pasta. Coloque as fotos e tente de novo.")
+            return
+        enviar = bool(self.sozinho.get())
+        if enviar and not motor.ler_conta():
+            if not messagebox.askyesno("Instagram", "O robô não está conectado ao site, então as artes ficam só no PC. Continuar?"):
+                return
+            enviar = False
+        nv = self.app.nuvem() if enviar else None
+        lote = datetime.now().strftime("%Y%m%d-%H%M")
+        total = sum(len(g["pedidos"]) for _, gs in planos for g in gs)
+        self.rodando = True
+        self._parar = False
+        self._feitas = 0
+        self._total = total
+        self._enviadas = 0
+        self._falhas = []
+        for w in self.tira.winfo_children():
+            w.destroy()
+        self._miniaturas = []
+        self.bt.configure(text="■  Parar", state="normal", fg_color=VERMELHO, hover_color="#be123c")
+        self.lbl_rod.configure(text=f"Abrindo o Canva IA… ({len(planos)} produto(s), {total} arte(s))")
+        link = (self.app.cfg["robo"].get("canva_link") or "").strip() or "https://www.canva.com/ai"
+        fila = self.app.fila
+        pasta_robo = Path(motor.__file__).resolve().parent
+        raiz = self.pasta_artes()
+        if self._fechar is not None:
+            self._fechar.set()
+        fechar = self._fechar = threading.Event()
+
+        def aviso_de(prod, fotos):
+            def aviso(t):
+                msg = {
+                    "login": "Entre na sua conta do Canva na janela que abriu. O robô continua sozinho quando você entrar.",
+                    "conectado": f"{prod}: Canva aberto, mandando as fotos…",
+                    "humano": "O Canva pediu “Confirme que é humano”. Marque o quadradinho na janela do Canva; o robô espera e continua.",
+                    "continuando": "Confirmado. Continuando…",
+                    "fotos_manual": "Não consegui colocar as fotos sozinho. Arraste as fotos da pasta que abri para a caixa do Canva.",
+                }.get(t)
+                if t == "fotos_manual":
+                    try:
+                        abrir_no_sistema(Path(fotos[0]).parent)
+                    except Exception:
+                        pass
+                if t.startswith("pedido:"):
+                    _, n, tot, rot = t.split(":", 3)
+                    msg = f"{prod}: {rot} ({n} de {tot}). Esperando o Canva criar… (não mexa na janela do Canva)"
+                if msg:
+                    fila.put(("insta", None, ("aviso", msg, None)))
+            return aviso
+
+        def receber_de(f, g, destino):
+            def receber(k, rot, n, tot, dados, erro):
+                meta = g["meta"].get(k) or {}
+                if not dados:
+                    fila.put(("insta", None, ("arte", None, (f.nome, rot, erro or "sem imagem"))))
+                    return
+                salvos = []
+                for j, d in enumerate(dados[:4]):
+                    try:
+                        jpg = recursos.recortar_instagram(d, meta.get("formato", "post"))
+                    except Exception:
+                        continue
+                    nome = f"{motor._slug(meta.get('codigo') or 'arte')}-{meta.get('peca')}-{lote}" + (f"-{j + 1}" if j else "") + ".jpg"
+                    alvo = (destino if not j else destino / "outras") / nome
+                    alvo.parent.mkdir(parents=True, exist_ok=True)
+                    alvo.write_bytes(jpg)
+                    salvos.append(alvo)
+                if not salvos:
+                    fila.put(("insta", None, ("arte", None, (f.nome, rot, "não deu para abrir a imagem"))))
+                    return
+                erro_envio = None
+                if nv is not None:
+                    try:
+                        nv.enviar_arte(meta["codigo"], meta["formato"], meta["papel"], salvos[0], estilo=meta.get("estilo"), lote=lote)
+                    except Exception as e:
+                        erro_envio = str(e)
+                fila.put(("insta", None, ("arte", salvos[0], (f.nome, rot, erro_envio, nv is not None and not erro_envio))))
+            return receber
+
+        def rodar():
+            import traceback
+            cv = motor.CanvaIA(link, avisar=lambda t: None, parar=lambda: self._parar, pasta_erro=pasta_robo)
+            deixar_aberto = False
+            try:
+                for i, (f, grupos) in enumerate(planos, 1):
+                    destino = raiz / f.pasta.name
+                    destino.mkdir(parents=True, exist_ok=True)
+                    for g in grupos:
+                        cv.avisar = aviso_de(f.nome, g["fotos"])
+                        cv.criar(g["fotos"], g["pedidos"], receber_de(f, g, destino))   # cada grupo numa conversa nova
+                    fila.put(("insta", None, ("produto", f.nome, (i, len(planos)))))
+                fila.put(("insta", None, ("fim", None, None)))
+            except motor.Parar:
+                fila.put(("insta", None, ("fim", "Parado. As artes que já vieram ficaram salvas.", None)))
+            except Exception as e:
+                deixar_aberto = True
+                msg = ImagensIA._msg_erro_canva(e, pasta_robo, traceback.format_exc())
+                fila.put(("insta", None, ("fim", msg, None)))
+            finally:
+                if deixar_aberto:
+                    ImagensIA._esperar_fechar(cv, fechar)
+                cv.fechar()
+        threading.Thread(target=rodar, daemon=True).start()
+
+    def evento(self, tipo, a, b):
+        if tipo == "aviso":
+            self.lbl_rod.configure(text=a)
+        elif tipo == "site":
+            if a is not None:
+                self.no_site = {k.lower(): v for k, v in a.items()}
+                self._pintar()
+            elif b:
+                self.app.status("Instagram: " + b)
+                messagebox.showwarning("Instagram", b)
+        elif tipo == "arte":
+            self._feitas += 1
+            prod, rot, erro, *resto = b
+            if a is None:
+                self._falhas.append(f"{prod} · {rot}: {erro}")
+                self.app.escrever(f"Instagram: {prod} · {rot} não veio ({erro})")
+            else:
+                enviada = bool(resto and resto[0])
+                self._enviadas += 1 if enviada else 0
+                if erro:
+                    self._falhas.append(f"{prod} · {rot}: não subiu ({erro})")
+                    self.app.escrever(f"Instagram: {prod} · {rot} ficou só no PC ({erro})")
+                img = miniatura(a, 64, raio=10)
+                if img is not None:
+                    self._miniaturas.append(img)
+                    ctk.CTkLabel(self.tira, text="", image=img, width=64, height=64).pack(side="left", padx=3)
+                    filhos = self.tira.winfo_children()
+                    if len(filhos) > 14:
+                        filhos[0].destroy()
+            self.app.barra.set(self._feitas / max(self._total, 1))
+            self.lbl_rod.configure(text=f"{self._feitas} de {self._total} arte(s) prontas"
+                                        + (f", {self._enviadas} no site" if self._enviadas else "") + ".")
+        elif tipo == "produto":
+            i, n = b
+            self.app.escrever(f"Instagram: {a} pronto ({i} de {n}).")
+        elif tipo == "fim":
+            self.rodando = False
+            self.bt.configure(fg_color=ROXO, hover_color=ROXO_H)
+            self.app.barra.set(0)
+            ok = self._feitas - len([x for x in self._falhas if "não veio" in x or "sem imagem" in x])
+            if a:
+                texto = a
+            else:
+                texto = f"Pronto: {ok} arte(s) criadas" + (f", {self._enviadas} já estão no site em Instagram › Artes para você aprovar."
+                                                          if self._enviadas else ", salvas na pasta instagram.")
+            if self._falhas:
+                texto += f" {len(self._falhas)} com problema (veja o Log)."
+            self.lbl_rod.configure(text=texto)
+            self.app.toast(texto[:140], VERDE if not a and not self._falhas else VERMELHO)
+            self.app.trazer_para_frente()
+            self._marcar_todas(False)
+            self._contar()
+            self.ver_no_site(quieto=True)
 
 
 # ------------------------------------------------------------------ página Mercado Livre

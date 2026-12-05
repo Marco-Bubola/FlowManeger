@@ -2697,6 +2697,27 @@ class Nuvem:
             return {}
         return self._req("GET", "/estoque", query={"codigos": ",".join(codigos)}, tempo=30).get("produtos") or {}
 
+    # ---- artes do Instagram (Instagram › Artes no site)
+    def artes(self, codigos):
+        """{codigo em minúsculas: {produto_id, nome, total, post, story, novas, aprovadas, postadas}}"""
+        codigos = [c for c in dict.fromkeys(str(c).strip() for c in codigos) if c]
+        if not self.chave:
+            raise ErroNuvem("O robô não está conectado ao site. Conecte em Configurações.")
+        if not codigos:
+            return {}
+        try:
+            return self._req("GET", "/artes", query={"codigos": ",".join(codigos[:300])}, tempo=30).get("artes") or {}
+        except ErroNuvem as e:
+            if "404" in str(e) or "405" in str(e):
+                raise ErroNuvem("o site ainda não tem a parte de Artes do Instagram (precisa subir a atualização do site).") from None
+            raise
+
+    def enviar_arte(self, codigo, formato, papel, caminho, estilo="", lote=""):
+        if not self.chave:
+            raise ErroNuvem("O robô não está conectado ao site. Conecte em Configurações.")
+        campos = {"codigo": codigo, "formato": formato, "papel": papel, "estilo": estilo or "", "lote": lote or ""}
+        return self._req("POST", "/artes", campos=campos, arquivo=("arquivo", caminho, Path(caminho).name), tempo=120)
+
     def somar_estoque(self, itens):
         """itens = [(codigo, quantos)]. Devolve o mesmo formato de estoque(), com "antes" e "erro"."""
         lista = [{"codigo": c, "somar": int(n)} for c, n in itens if str(c).strip() and int(n)]

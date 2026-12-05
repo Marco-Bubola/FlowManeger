@@ -1,6 +1,6 @@
 {
-  "versao": 48,
-  "data": "2026-12-02",
+  "versao": 49,
+  "data": "2026-12-05",
   "arquivos": [
     "janela.pyw",
     "motor.py",
@@ -14,11 +14,11 @@
     "instalar.bat"
   ],
   "novidades": [
-    "Tela cheia: o robô abre ocupando a tela toda de verdade (antes às vezes ficava marcado como maximizado, mas pequeno e bagunçado).",
-    "Criar no Canva: botão novo “⚡ Robô faz TODAS as variações”. Ele cria as imagens da variação, adiciona nela, passa para a próxima sem imagem e recomeça sozinho, até acabar.",
-    "O Canva fica aberto entre uma variação e outra (cada variação numa conversa nova), então a verificação de humano aparece menos.",
-    "O mesmo botão vira “■ Parar todas as variações”. Se uma variação não gerar nenhuma imagem, ele para ali e mostra o motivo.",
-    "O botão de antes (uma variação por vez) continua igual.",
-    "Atualizar robô: se o GitHub der “limite excedido” (403), ele baixa a versão nova por outro caminho, sem esperar."
+    "Página nova “Instagram” no menu: o robô cria no Canva as artes de post (4:5) e story (9:16) dos produtos já cadastrados.",
+    "Pacote por produto: Leve (capa + 1 story), Padrão (capa, medidas, detalhe, 2 stories e 1 post por cor/tamanho) ou Maior.",
+    "Ambiente das fotos: automático pelo tipo de peça, varanda/jardim, sala clean, cozinha/área gourmet ou fundo liso de estúdio.",
+    "As imagens vêm SEM texto: nome, preço e logo o site coloca por cima, então o preço sai sempre certo.",
+    "Com “Mandar para o site sozinho”, cada arte vai para o FlowManeger em Instagram › Artes, ligada ao produto e à cor/tamanho, para você aprovar.",
+    "“Marcar sem arte” marca até 10 produtos que ainda não têm arte no site. Cópia de tudo fica na pasta produtos\\instagram."
   ]
 }
