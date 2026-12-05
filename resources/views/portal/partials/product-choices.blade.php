@@ -44,7 +44,7 @@
         <span>No carrinho esta peça está com <b x-text="chOther() ? $store.cart.optsText(chOther()) : ''"></b>. A loja recomenda tudo da mesma cor.
             <button type="button" @click="chCopy(chOther())">Usar as mesmas</button></span>
     </div>
-    <p class="pp-ch-note"><i class="fas fa-clock"></i> Feito sob encomenda com as cores que você escolher.</p>
+    <p class="pp-ch-note" x-show="p.order"><i class="fas fa-clock"></i> Feito sob encomenda com as cores que você escolher.</p>
 </div>
 @once
 <style>

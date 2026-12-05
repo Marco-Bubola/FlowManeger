@@ -248,7 +248,7 @@
         ch: @js($choices ?? []), chBy: @js((object) ($choicesBy ?? [])), sel: {}, chErr: false,
         setup() {
             if (! this.p.buyable) this.qty = 0; mlSeenPush(@js($owner), this.p.id);
-            this.ch.forEach(l => { if (l.options.length === 1) this.sel[l.id] = l.options[0].id; });
+            this.ch.forEach(l => { const d = l.options.length === 1 ? l.options[0] : l.options.find(o => /\(padr[aã]o\)/i.test(o.label)); if (d) this.sel[l.id] = d.id; });
             if (this.ch.length && new URLSearchParams(location.search).get('escolher')) {
                 this.chErr = true;
                 this.$nextTick(() => document.getElementById('escolhas')?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
@@ -315,7 +315,7 @@
             if (this.chBy[id] !== undefined) {
                 this.ch = this.chBy[id] || [];
                 this.sel = {}; this.chErr = false;
-                this.ch.forEach(l => { if (l.options.length === 1) this.sel[l.id] = l.options[0].id; });
+                this.ch.forEach(l => { const d = l.options.length === 1 ? l.options[0] : l.options.find(o => /\(padr[aã]o\)/i.test(o.label)); if (d) this.sel[l.id] = d.id; });
             }
             document.title = next.name + ' · ' + @js($store?->name ?: config('app.name'));
         },
